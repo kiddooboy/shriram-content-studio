@@ -1,0 +1,56 @@
+# Deploys the Content Studio to GitHub Pages on every push to main.
+# Live site: https://kiddooboy.github.io/shriram-content-studio/
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time. A newer push skips any run still queued,
+# but a deployment already in progress is allowed to finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Stop the deploy if any script has a syntax error, so a broken
+      # file never replaces the working live site.
+      - name: Check JavaScript syntax
+        run: |
+          status=0
+          for f in $(git ls-files 'assets/*.js') server.js; do
+            node --check "$f" || { echo "::error file=$f::Syntax error"; status=1; }
+          done
+          exit $status
+
+      # Publish only what the page loads: index.html and assets/.
+      # server.js, db/ and the README stay in the repo but off the site.
+      - name: Prepare site
+        run: |
+          mkdir _site
+          cp index.html _site/
+          cp -r assets _site/
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5
