@@ -26,7 +26,7 @@
       ${flagged.length ? `<div class="banner warn">${UI.icon('alert')}<div><b>${U.plural(flagged.length, 'article')} ${flagged.length === 1 ? 'uses' : 'use'} an author profile that is not approved.</b> ${flagged.map((c) => `<a href="${R.editHref(c)}">${esc(U.truncate(c.title, 50))}</a> (${esc((S.author(c.authorId) || { fullName: c.authorId }).fullName)})`).join(' · ')}. These cannot be submitted or published until the profile is approved.</div></div>` : ''}
       <div class="tabs">${tabs.map(([k, l]) => { const n = all.filter((a) => k === 'all' || a.status === k).length; return k === 'all' || n ? `<button class="tab ${tab === k ? 'on' : ''}" data-tab="${k}">${l} <span class="n">${n}</span></button>` : ''; }).join('')}</div>
       <div class="table-wrap"><div class="table-scroll"><table class="t">
-        <thead><tr><th>Name</th><th>ID</th><th>Status</th><th>On website</th><th class="num">Articles</th><th>Updated</th></tr></thead>
+        <thead><tr><th>Name</th><th class="hide-md">ID</th><th>Status</th><th>On website</th><th class="num">Articles</th><th>Updated</th></tr></thead>
         <tbody>${items.map((a) => {
           const arts = articlesBy(a.id);
           const issues = R.checksAuthor(a).filter((c) => c.level === 'error').length;

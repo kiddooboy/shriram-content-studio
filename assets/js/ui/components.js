@@ -263,4 +263,39 @@
     const t = e.target.closest('[data-toggle-box]');
     if (t) t.closest('.box').classList.toggle('collapsed');
   });
+
+  /* ---- Responsive tables ----
+     Each cell gets its column's heading as data-label, so on a narrow screen the CSS can show
+     every row as a card ("Status: Published"). A heading's hide-lg / hide-md class is copied to
+     the cells below it, so the CSS can drop that column when the table runs out of room.
+     Views redraw their tables often, so this runs again whenever the page changes. */
+  UI.labelTables = (root = document) => {
+    root.querySelectorAll('table.t').forEach((t) => {
+      const heads = [];
+      t.querySelectorAll('thead th').forEach((th) => {
+        const span = +th.getAttribute('colspan') || 1;
+        const info = { label: th.textContent.replace(/[▲▼]/g, '').trim(), hide: [...th.classList].filter((c) => c.startsWith('hide-')) };
+        for (let i = 0; i < span; i++) heads.push(span > 1 ? { label: '', hide: [] } : info);
+      });
+      if (!heads.length) return;
+      t.querySelectorAll('tbody > tr').forEach((tr) => {
+        let col = 0;
+        [...tr.children].forEach((td) => {
+          const span = +td.getAttribute('colspan') || 1;
+          const h = span === 1 ? heads[col] : null;
+          if (h) {
+            if (td.getAttribute('data-label') !== h.label) td.setAttribute('data-label', h.label);
+            h.hide.forEach((c) => td.classList.add(c));
+          }
+          col += span;
+        });
+      });
+    });
+  };
+  let labelQueued = false;
+  new MutationObserver(() => {
+    if (labelQueued) return;
+    labelQueued = true;
+    requestAnimationFrame(() => { labelQueued = false; UI.labelTables(); });
+  }).observe(document.body, { childList: true, subtree: true });
 })(window.CMS);

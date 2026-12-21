@@ -43,7 +43,7 @@
             <input class="input" type="date" id="f-from" value="${af.from}" aria-label="From date" title="From"><span class="small muted">to</span><input class="input" type="date" id="f-to" value="${af.to}" aria-label="To date" title="To">
             <div class="search">${UI.icon('search', 'sm')}<input class="input" id="f-q" placeholder="Search activity" value="${esc(af.q)}"></div>
           </div>
-          <div class="table-scroll"><table class="t"><thead><tr><th>When (${U.tzLabel()})</th><th>User</th><th>Action</th><th>Item</th><th>Details</th><th>Env</th></tr></thead>
+          <div class="table-scroll"><table class="t"><thead><tr><th>When (${U.tzLabel()})</th><th>User</th><th>Action</th><th>Item</th><th>Details</th><th class="hide-md">Env</th></tr></thead>
           <tbody>${slice.map((e) => { const h = hrefFor(e); return `<tr><td class="small nowrap">${U.fmtDateTime(e.at)}<div class="muted">${U.rel(e.at)}</div></td>
             <td class="nowrap"><div class="row">${UI.avatar(S.user(e.by), 'sm')}<span class="small">${esc(S.userName(e.by))}</span></div></td>
             <td class="small" style="font-weight:500">${esc(e.action)}</td>
@@ -122,7 +122,7 @@
           : `<div class="empty" style="padding:26px 20px">${UI.icon('check')}<h4>No one is waiting</h4><div class="small">${joinOn ? 'When someone asks to join from the sign-in page, they appear here and you get a notification. They can’t see or change anything until you approve them.' : 'Asking to join is turned off, so the sign-in page doesn’t offer it. Use Add Person to let someone in.'}</div></div>`,
       })}
       <div class="table-wrap"><div class="table-scroll"><table class="t">
-        <thead><tr><th>Person</th><th>Team</th><th>Roles</th><th>Environments</th><th>Status</th><th>Last activity</th><th></th></tr></thead>
+        <thead><tr><th>Person</th><th class="hide-lg">Team</th><th>Roles</th><th>Environments</th><th>Status</th><th class="hide-lg">Last activity</th><th></th></tr></thead>
         <tbody>${members.map((u) => `<tr style="${u.active ? '' : 'opacity:.55'}"><td><div class="row" style="gap:10px">${UI.avatar(u)}<div style="min-width:0"><div class="row-title">${esc(u.name)}${u.id === me.id ? tag('You') : ''}${u.owner ? tag('Primary administrator', 't-purple') : ''}</div><div class="row-sub">${esc(u.email)}${u.mobile ? ` · ${esc(C.auth.fmtMobile(u.mobile))}` : ''}</div></div></div></td>
           <td class="small">${esc(C.auth.teamLabel(u.team)) || '<span class="muted">—</span>'}</td>
           <td>${UI.roleChips(u.roles)}</td>

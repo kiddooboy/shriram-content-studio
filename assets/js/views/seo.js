@@ -51,7 +51,7 @@
             <div class="toolbar"><b>${U.plural(S.state.redirects.length, 'redirect')}</b><span class="small muted">${n301} permanent (301) · ${S.state.redirects.length - n301} temporary (302)</span>
               <div class="search">${UI.icon('search', 'sm')}<input class="input" id="r-q" placeholder="Search redirects" value="${esc(rq)}"></div></div>
             <div class="table-scroll"><table class="t"><thead><tr><th>From</th><th></th><th>To</th><th>Type</th><th>Created</th>${can ? '<th></th>' : ''}</tr></thead>
-            <tbody>${list.map((r) => `<tr><td class="mono small" style="word-break:break-all">${esc(r.from)}</td><td>${UI.icon('chevR', 'sm')}</td><td class="mono small" style="word-break:break-all">${esc(r.to)}${r.note ? `<div class="row-sub" style="font-family:var(--font)">${esc(r.note)}</div>` : ''}</td>
+            <tbody>${list.map((r) => `<tr><td class="mono small c-labeled" style="word-break:break-all">${esc(r.from)}</td><td class="c-arrow">${UI.icon('chevR', 'sm')}</td><td class="mono small" style="word-break:break-all">${esc(r.to)}${r.note ? `<div class="row-sub" style="font-family:var(--font)">${esc(r.note)}</div>` : ''}</td>
               <td><span class="chip ${r.type === 301 ? 't-blue' : 't-orange'}">${r.type}</span></td><td class="small">${esc(S.userName(r.by))}<div class="muted">${U.fmtDate(r.at)}</div></td>
               ${can ? `<td style="white-space:nowrap;text-align:right"><button class="btn btn-sm btn-ghost" data-edit="${r.id}">Edit</button><button class="btn btn-sm btn-ghost btn-danger" data-del="${r.id}">Delete</button></td>` : ''}</tr>`).join('') || `<tr><td colspan="6">${UI.empty('branch', 'No redirects found')}</td></tr>`}</tbody></table></div>
           </div>
@@ -150,7 +150,7 @@
       <div class="banner info">${UI.icon('braces')}<div>Type a variable such as <code>{{rate_from}}</code> in any title, text, SEO field or block. The website shows the current approved value. Changes need an approver${S.state.settings.allowSelfApproval ? '' : ', and you cannot approve your own change'}.</div></div>
       <div class="table-wrap">
         <div class="toolbar"><b>${U.plural(S.state.variables.length, 'variable')}</b>${S.state.variables.some((v) => v.pending) ? `<span class="chip t-orange">${S.state.variables.filter((v) => v.pending).length} waiting for approval</span>` : ''}<span class="grow"></span>${canEdit ? `<button class="btn btn-sm btn-primary" id="v-add">${UI.icon('plus', 'sm')}Add Variable</button>` : ''}</div>
-        <div class="table-scroll"><table class="t"><thead><tr><th>Variable</th><th>Current value</th><th>Change waiting for approval</th><th>Used in</th><th>Updated</th><th></th></tr></thead>
+        <div class="table-scroll"><table class="t"><thead><tr><th>Variable</th><th>Current value</th><th>Change waiting for approval</th><th class="hide-md">Used in</th><th class="hide-lg">Updated</th><th></th></tr></thead>
         <tbody>${S.state.variables.map((v) => {
           const used = R.variableUsage(v.key);
           const p = v.pending;

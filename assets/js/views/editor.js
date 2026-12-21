@@ -69,7 +69,7 @@
       </div>
       <div class="rte-area" contenteditable="${disabled ? 'false' : 'true'}" role="textbox" aria-multiline="true" aria-label="${full ? 'Body text' : 'Text'}" data-placeholder="${full ? 'Start writing, or paste from Word or Google Docs. Formatting is cleaned automatically.' : 'Write text…'}" style="${minHeight ? `min-height:${minHeight}px;padding:14px 16px;font-size:15px` : ''}"></div>
       ${full ? '<textarea class="rte-html" hidden aria-label="HTML source" spellcheck="false"></textarea>' : ''}
-      ${full ? '<div class="rte-status"><span data-r="words"></span><span data-r="save"></span><span class="grow"></span><span>The title is the H1 · use H2–H4 inside the text</span></div>' : ''}
+      ${full ? '<div class="rte-status"><span data-r="words"></span><span data-r="save"></span><span class="grow"></span><span class="rte-hint">The title is the H1 · use H2–H4 inside the text</span></div>' : ''}
     </div>`;
     const area = host.querySelector('.rte-area');
     const ta = host.querySelector('.rte-html');

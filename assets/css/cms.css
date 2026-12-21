@@ -501,8 +501,10 @@ a:focus-visible { border-radius: 4px; box-shadow: var(--focus); }
 .role-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 500; background: var(--fill-2); color: var(--text-2); white-space: nowrap; letter-spacing: 0; font-family: var(--font); }
 
 /* ---------- Tables ---------- */
-.table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
-.table-scroll { overflow-x: auto; }
+.table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; container-type: inline-size; }
+/* A table that still doesn't fit scrolls sideways; soft shadows at the edges show there is more. */
+.table-scroll { --edge: rgba(24, 24, 26, 0.16); overflow-x: auto; background: linear-gradient(90deg, var(--surface) 30%, transparent) left / 40px 100% no-repeat local, linear-gradient(270deg, var(--surface) 30%, transparent) right / 40px 100% no-repeat local, radial-gradient(farthest-side at 0 50%, var(--edge), transparent) left / 12px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, var(--edge), transparent) right / 12px 100% no-repeat scroll; }
+[data-theme="dark"] .table-scroll { --edge: rgba(0, 0, 0, 0.6); }
 table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .t th { text-align: left; font-weight: 500; font-size: 12.5px; color: var(--text-3); padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); white-space: nowrap; user-select: none; }
 .t th.sortable { cursor: pointer; }
@@ -523,12 +525,55 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .row-sub { font-size: 12.5px; color: var(--text-3); margin-top: 2px; max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-actions { font-size: 12.5px; color: var(--text-4); margin-top: 3px; opacity: 0; transition: opacity 0.12s; }
 .t tr:hover .row-actions, .t tr:focus-within .row-actions { opacity: 1; }
+@media (hover: none) { .row-actions { opacity: 1; } }
 .row-actions a, .row-actions button { color: var(--text-2); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 .row-actions a:hover, .row-actions button:hover { color: var(--text); text-decoration: underline; }
 .row-actions .danger { color: var(--red); }
 .row-actions .sep { margin: 0 7px; color: var(--line-2); }
 .t .num { font-variant-numeric: tabular-nums; }
 .t td.small { min-width: 128px; }
+.table-foot > span:first-child:not(:only-child) { white-space: nowrap; }
+.t td.c-author, .t td.c-author:has(> .row > .avatar) { white-space: normal; min-width: 170px; }
+.live-v { display: flex; align-items: center; gap: 3px; margin-top: 4px; font-size: 11.5px; color: var(--green); white-space: nowrap; }
+.live-v .i { width: 11px; height: 11px; }
+
+/* ---------- Responsive tables ----------
+   The table's box is the container, so these follow the room the table really has
+   (sidebar open or not). UI.labelTables copies a heading's hide-* class to its cells
+   and puts the column name on every cell as data-label. */
+@container (max-width: 1040px) { .t .hide-lg { display: none; } }
+@container (max-width: 860px) {
+  .t .hide-md { display: none; }
+  .t .row-sub { max-width: 240px; }
+  .t td.small { min-width: 96px; }
+  .t td.nowrap:has(.chip) { white-space: normal; }
+  .t td:has(> .row > .avatar) .row-title { white-space: normal; }
+  .matrix th, .matrix td { padding-left: 8px; padding-right: 8px; }
+}
+/* Narrow: each row becomes a card, the column name beside each value. The role matrix keeps its grid. */
+@container (max-width: 600px) {
+  .t:not(.matrix), .t:not(.matrix) tbody { display: block; }
+  .t:not(.matrix) thead { display: none; }
+  .t:not(.matrix) tbody tr { display: block; position: relative; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .t:not(.matrix) tbody tr:last-child { border-bottom: 0; }
+  .t:not(.matrix) tbody tr:has(> td.cb) { padding-left: 42px; }
+  .t:not(.matrix) td, .t:not(.matrix) td.hide-lg, .t:not(.matrix) td.hide-md { display: flow-root; min-width: 0; padding: 3px 0 3px 112px; border: 0; white-space: normal; text-align: left; }
+  .t:not(.matrix) td::before { content: attr(data-label); float: left; width: 100px; margin-left: -112px; padding-top: 1px; font-size: 12px; font-weight: 500; line-height: 1.45; color: var(--text-3); }
+  .t:not(.matrix) td:has(> .row > .avatar) { white-space: normal; }
+  /* the row's main cell, and cells with no column name (actions), use the full width */
+  .t:not(.matrix) td:is(:first-child, .cb + td), .t:not(.matrix) td[data-label=""], .t:not(.matrix) td:not([data-label]) { display: block; padding-left: 0; }
+  .t:not(.matrix) td:is(:first-child, .cb + td)::before, .t:not(.matrix) td[data-label=""]::before, .t:not(.matrix) td:not([data-label])::before { content: none; }
+  .t:not(.matrix) td:is(:first-child, .cb + td) { padding-bottom: 8px; }
+  .t:not(.matrix) td[data-label=""]:not(:first-child) { padding-top: 8px; }
+  .t:not(.matrix) td.cb { position: absolute; left: 14px; top: 13px; width: auto; padding: 0; }
+  /* a main cell that still reads better with its column name (Redirects: From), and arrow-only cells */
+  .t:not(.matrix) tr > td.c-labeled { display: flow-root; padding: 3px 0 3px 112px; }
+  .t:not(.matrix) tr > td.c-labeled::before { content: attr(data-label); }
+  .t:not(.matrix) td.c-arrow { display: none; }
+  .t .row-sub { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  .t td.small, .t td.c-author { min-width: 0; }
+  .matrix td:first-child, .matrix th:first-child { min-width: 140px; max-width: 170px; box-shadow: 1px 0 0 var(--line); }
+}
 
 /* tabs and list toolbar */
 .tabs { display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto; margin-bottom: 16px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
@@ -540,10 +585,12 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .tab.on .n { color: var(--text-2); background: var(--fill); }
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .toolbar .select, .toolbar .input { width: auto; height: 30px; font-size: 13px; }
-.toolbar .search { position: relative; margin-left: auto; }
-.toolbar .search .input { width: 240px; padding-left: 30px; }
+.toolbar .select { max-width: 190px; text-overflow: ellipsis; }
+.toolbar .tb-gap { width: 8px; }
+.toolbar .search { position: relative; margin-left: auto; flex: 0 1 260px; min-width: 180px; }
+.toolbar .search .input { width: 100%; padding-left: 30px; }
 .toolbar .search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-4); }
-.table-foot { display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-3); background: var(--surface-2); }
+.table-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; justify-content: space-between; padding: 9px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-3); background: var(--surface-2); }
 .pager { display: flex; gap: 4px; align-items: center; font-variant-numeric: tabular-nums; }
 
 /* ---------- Dashboard ---------- */
@@ -652,7 +699,8 @@ textarea.title-input { display: block; resize: none; overflow: hidden; field-siz
 .rte-area a.bad-link { color: var(--red); text-decoration: wavy underline; }
 .var-token { display: inline-flex; align-items: center; padding: 0 5px; margin: 0 1px; border-radius: 5px; background: var(--gold-soft); color: var(--gold-text); font: 500 13px var(--mono); white-space: nowrap; box-shadow: inset 0 0 0 1px rgba(248, 192, 24, 0.45); }
 .rte-html { width: 100%; min-height: 380px; border: 0; padding: 18px 22px; font: 13px/1.6 var(--mono); background: var(--surface); color: var(--text); resize: vertical; outline: none; }
-.rte-status { display: flex; gap: 14px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); background: var(--surface-2); }
+.rte-status { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); background: var(--surface-2); }
+.rte-status > span { white-space: nowrap; }
 .rte-status .dot-ok::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green-dot); margin-right: 6px; vertical-align: 1px; }
 .rte-status .dot-dirty::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--orange-dot); margin-right: 6px; vertical-align: 1px; }
 .main-boxes { margin-top: 20px; display: grid; gap: 16px; }
@@ -972,6 +1020,9 @@ pre.code .val { color: #f8c018; }
 .link:disabled { color: var(--text-4); text-decoration: none; cursor: default; }
 .link:focus-visible { border-radius: 3px; box-shadow: var(--focus); }
 .hint.err .link { color: inherit; font-weight: 600; }
+.auth-switch .link { color: var(--text); font-weight: 500; text-decoration-color: var(--gold); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.auth-switch .link:hover { text-decoration-color: currentColor; }
+.auth-switch .link:disabled { color: var(--text-4); font-weight: 400; text-decoration: none; }
 .auth-steps { list-style: none; display: flex; align-items: center; gap: 8px; padding: 0; margin: 0 0 clamp(10px, 2.4vh, 24px); font-size: clamp(12.5px, 1.65vh, 15px); color: var(--text-4); flex-wrap: wrap; }
 .auth-steps li { display: flex; align-items: center; gap: 7px; }
 .auth-steps li + li::before { content: ""; width: 16px; height: 1px; background: var(--line-2); margin-right: 1px; }
@@ -1014,7 +1065,9 @@ pre.code .val { color: #f8c018; }
 
 /* ---------- Matrix ---------- */
 .matrix td, .matrix th { text-align: center; }
-.matrix td:first-child, .matrix th:first-child { text-align: left; }
+.matrix td:first-child, .matrix th:first-child { text-align: left; position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.matrix th:first-child { background: var(--surface-2); }
+.matrix tbody tr:hover td:first-child { background: linear-gradient(var(--row-hover), var(--row-hover)), var(--surface); }
 .yes { color: var(--green); }
 .no { color: var(--text-4); }
 
@@ -1090,8 +1143,13 @@ pre.code .val { color: #f8c018; }
   .title-input { font-size: 24px; }
   .rte-area { padding: 16px; font-size: 16px; }
   .block-head .bs { max-width: none; }
-  .toolbar .search { margin-left: 0; width: 100%; }
-  .toolbar .search .input { width: 100%; }
+  .toolbar .select { flex: 1 1 140px; max-width: none; }
+  .toolbar .tb-gap { display: none; }
+  .toolbar .search { margin-left: 0; flex: 1 1 100%; min-width: 0; }
+  .step + .step::before, .auth-steps li + li::before { display: none; }
+  .steps { gap: 4px 6px; }
+  .auth-steps { gap: 6px 14px; }
+  .rte-status .rte-hint, .rte-status .grow { display: none; }
   .stat { padding: 14px; }
   .stat .val { font-size: 26px; }
   .row-sub { max-width: 220px; }

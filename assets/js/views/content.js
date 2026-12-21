@@ -42,7 +42,7 @@
       const slice = list.slice((st.page - 1) * per, st.page * per);
       const months = [...new Set(items.map((c) => (c.updatedAt || '').slice(0, 7)))].filter(Boolean).sort().reverse();
       const cats = S.state.categories.filter((c) => c.for === type);
-      const sortTh = (k, l) => `<th class="sortable" data-sort="${k}">${l}${st.sort === k ? `<span class="sort-ind">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`;
+      const sortTh = (k, l, cls = '') => `<th class="sortable ${cls}" data-sort="${k}">${l}${st.sort === k ? `<span class="sort-ind">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`;
       const allSel = slice.length && slice.every((c) => st.sel.has(c.id));
 
       el.innerHTML = `
@@ -56,7 +56,7 @@
           <div class="toolbar">
             <select class="select" id="l-bulk" aria-label="Bulk actions"><option value="">Bulk actions</option><option value="submit">Submit for review</option><option value="export">Export selected</option><option value="trash">Delete drafts</option></select>
             <button class="btn btn-sm" id="l-apply" style="height:30px">Apply</button>
-            <span style="width:8px"></span>
+            <span class="tb-gap"></span>
             <select class="select" id="l-cat" aria-label="Category"><option value="">${type === 'article' ? 'All categories' : 'All sections'}</option>${cats.map((c) => `<option value="${c.id}" ${st.cat === c.id ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select>
             ${type === 'article' ? `<select class="select" id="l-author" aria-label="Author"><option value="">All authors</option>${S.state.authors.map((a) => `<option value="${a.id}" ${st.author === a.id ? 'selected' : ''}>${U.esc(a.fullName)}</option>`).join('')}</select>` : ''}
             <select class="select" id="l-owner" aria-label="Owner"><option value="">All owners</option>${[...new Set(S.state.content.map((c) => c.owner))].map((id) => [id, S.userName(id)]).sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => `<option value="${U.esc(id)}" ${st.owner === id ? 'selected' : ''}>${U.esc(name)}</option>`).join('')}</select>
@@ -64,7 +64,7 @@
             <div class="search">${UI.icon('search', 'sm')}<input class="input" id="l-q" placeholder="Search ${label.toLowerCase()}" value="${U.esc(st.q)}"></div>
           </div>
           <div class="table-scroll"><table class="t">
-            <thead><tr><th class="cb"><input type="checkbox" id="l-all" ${allSel ? 'checked' : ''} aria-label="Select all"></th>${sortTh('title', 'Title')}${type === 'article' ? sortTh('author', 'Author') : '<th>Template</th>'}${sortTh('category', type === 'article' ? 'Category' : 'Section')}${sortTh('status', 'Status')}<th>Owner</th>${sortTh('updated', 'Updated')}<th>Live</th></tr></thead>
+            <thead><tr><th class="cb"><input type="checkbox" id="l-all" ${allSel ? 'checked' : ''} aria-label="Select all"></th>${sortTh('title', 'Title')}${type === 'article' ? sortTh('author', 'Author') : '<th>Template</th>'}${sortTh('category', type === 'article' ? 'Category' : 'Section', 'hide-md')}${sortTh('status', 'Status')}<th class="hide-lg">Owner</th>${sortTh('updated', 'Updated')}</tr></thead>
             <tbody>${slice.length ? slice.map((c) => {
               const a = S.author(c.authorId);
               const chk = R.checkSummary(R.checks(c));
@@ -73,14 +73,13 @@
                 <td><a class="row-title" href="#/edit/${type}/${c.id}">${U.esc(c.title || '(no title)')}</a>${c.status === 'draft' && c.live ? ' <span class="chip t-orange" style="height:19px;font-size:11px">Update in progress</span>' : ''}
                   <div class="row-sub mono">${c.id} · ${U.esc(R.pathOf(c))}${chk.errors ? ` · <span style="color:var(--red)">${U.plural(chk.errors, 'issue')}</span>` : ''}</div>
                   <div class="row-actions"><a href="#/edit/${type}/${c.id}">Edit</a><span class="sep">|</span><button data-prev="${c.id}">Preview</button>${c.live ? `<span class="sep">|</span><a href="${U.esc(R.siteUrl(c))}" target="_blank" rel="noopener">View live</a>` : ''}<span class="sep">|</span><button data-hist="${c.id}">History</button>${!c.live && !c.publishLog.some((p) => p.result === 'success') && R.can('content.delete') ? `<span class="sep">|</span><button class="danger" data-del="${c.id}">Delete</button>` : ''}</div></td>
-                <td>${type === 'article' ? (a ? `<div class="row">${UI.avatar({ name: a.fullName })}<div><div class="small" style="font-weight:500">${U.esc(a.fullName)}</div>${a.live ? '' : '<div class="tiny" style="color:var(--orange)">Not approved</div>'}</div></div>` : '<span class="muted">—</span>') : `<span class="small">${U.esc((R.TEMPLATES[c.template] || {}).name || c.template)}</span>`}</td>
+                <td class="c-author">${type === 'article' ? (a ? `<div class="row">${UI.avatar({ name: a.fullName })}<div><div class="small" style="font-weight:500">${U.esc(a.fullName)}</div>${a.live ? '' : '<div class="tiny" style="color:var(--orange)">Not approved</div>'}</div></div>` : '<span class="muted">—</span>') : `<span class="small">${U.esc((R.TEMPLATES[c.template] || {}).name || c.template)}</span>`}</td>
                 <td class="small">${U.esc(S.categoryName(c.category))}</td>
-                <td>${UI.status(c.status)}${c.schedule ? `<div class="tiny muted" style="margin-top:4px">${c.schedule.action === 'publish' ? 'Live' : 'Down'} ${U.fmtDateTime(c.schedule.at)}</div>` : ''}</td>
+                <td>${UI.status(c.status)}${c.live ? `<div class="live-v">${UI.icon('check', 'xs')}Live · v${c.live.v}</div>` : ''}${c.schedule ? `<div class="tiny muted" style="margin-top:4px">${c.schedule.action === 'publish' ? 'Live' : 'Down'} ${U.fmtDateTime(c.schedule.at)}</div>` : ''}</td>
                 <td><div class="row">${UI.avatar(S.user(c.owner))}<span class="small">${U.esc(S.userName(c.owner).split(' ')[0])}</span></div></td>
                 <td class="small nowrap">${U.fmtDate(c.updatedAt)}<div class="tiny muted">${U.fmtTime(c.updatedAt)}</div></td>
-                <td>${c.live ? `<span class="chip t-green">${UI.icon('check', 'xs')}v${c.live.v}</span>` : '<span class="muted small">—</span>'}</td>
               </tr>`;
-            }).join('') : `<tr><td colspan="8">${UI.empty('search', `No ${label.toLowerCase()} found`, 'Try a different filter or search.')}</td></tr>`}</tbody>
+            }).join('') : `<tr><td colspan="7">${UI.empty('search', `No ${label.toLowerCase()} found`, 'Try a different filter or search.')}</td></tr>`}</tbody>
           </table></div>
           <div class="table-foot"><span>${U.plural(list.length, 'item')}${st.sel.size ? ` · ${st.sel.size} selected` : ''}</span>
             <div class="pager"><button class="icon-btn sm" id="l-prev" ${st.page <= 1 ? 'disabled' : ''} aria-label="Previous page">${UI.icon('chevL', 'sm')}</button><span>Page ${st.page} of ${pages}</span><button class="icon-btn sm" id="l-next" ${st.page >= pages ? 'disabled' : ''} aria-label="Next page">${UI.icon('chevR', 'sm')}</button></div></div>
