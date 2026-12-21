@@ -70,7 +70,10 @@ else
 fi
 chmod 600 /etc/content-studio/env
 
+# what GitHub Actions' deploy key runs (see receive.sh)
+install -m 755 "$HERE/receive.sh" /usr/local/sbin/content-studio-receive
+
 install -m 644 "$HERE/content-studio.service" /etc/systemd/system/content-studio.service
 systemctl daemon-reload
 systemctl enable content-studio >/dev/null
-echo "Set up for https://${SITE}. Deploy the app with deploy/deploy.sh, then set up email with deploy/set-mail.sh."
+echo "Set up for https://${SITE}. Deploy the app (a push to main, or deploy/deploy.sh), then set up email with deploy/set-mail.sh."

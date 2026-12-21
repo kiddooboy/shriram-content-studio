@@ -1,0 +1,83 @@
+# Checks the studio and puts it live on its server on every push to main.
+# Live studio: https://52.66.153.252/
+#
+# Repository settings it needs (Settings → Secrets and variables → Actions):
+#   secret   STUDIO_DEPLOY_KEY    private half of the deploy key. On the server, the key can only
+#                                 run deploy/receive.sh (see that file); it has no shell.
+#   variable STUDIO_HOST          the server's address, e.g. 52.66.153.252
+#   variable STUDIO_KNOWN_HOSTS   the server's SSH host keys (ssh-keyscan output), so the runner
+#                                 talks only to that server
+# Without STUDIO_HOST the checks still run and nothing is deployed.
+name: Check and deploy the studio
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read
+
+# One deploy at a time; a deploy in progress always finishes.
+concurrency:
+  group: studio-server
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26' # the server's version (node:sqlite)
+
+      - name: Check JavaScript syntax
+        run: |
+          status=0
+          for f in server.js server/*.js $(git ls-files 'assets/*.js'); do
+            node --check "$f" || { echo "::error file=$f::Syntax error"; status=1; }
+          done
+          exit $status
+
+      - name: Tests
+        run: node --test test/
+
+  deploy:
+    needs: check
+    if: ${{ vars.STUDIO_HOST != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: studio-server
+      url: https://${{ vars.STUDIO_HOST }}/
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Put the release live
+        env:
+          KEY: ${{ secrets.STUDIO_DEPLOY_KEY }}
+          HOST: ${{ vars.STUDIO_HOST }}
+          KNOWN_HOSTS: ${{ vars.STUDIO_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/studio_deploy
+          chmod 600 ~/.ssh/studio_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          git archive --format=tar HEAD index.html server.js server assets deploy \
+            | ssh -i ~/.ssh/studio_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+                "ubuntu@$HOST" "deploy $GITHUB_SHA"
+
+      - name: Check the studio answers
+        env:
+          HOST: ${{ vars.STUDIO_HOST }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Content-Studio: 1' "https://$HOST/api/session" || true)
+            [ "$code" = 200 ] && { echo "The studio answers at https://$HOST/"; exit 0; }
+            sleep 5
+          done
+          echo "::error::The studio did not answer at https://$HOST/ (last status $code)"
+          exit 1

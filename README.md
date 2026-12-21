@@ -41,8 +41,11 @@ Everything for the server is in `deploy/`. Settings and secrets are only on the 
 | Step | Command |
 |---|---|
 | Once: Node, Caddy (HTTPS, renews its own certificate), the service and its folders | `sudo bash deploy/setup-server.sh <host name or IP address>` on the server |
-| Put the committed code live (keeps the last five releases) | `deploy/deploy.sh <ssh key> <server address>` from this repository |
+| Put the code live: **push to `main`**. GitHub Actions (`.github/workflows/deploy-server.yml`) runs the syntax check and `node --test test/`, then sends the release to the server, which starts it and puts the previous release back if it doesn't start. Keeps the last five releases | `git push` to `main` (or **Run workflow** in the Actions tab) |
+| The same by hand, for example while GitHub is down | `deploy/deploy.sh <ssh key> <server address>` from this repository |
 | Set the Gmail account that emails sign-in codes (tests it before saving) | `sudo bash /opt/content-studio/current/deploy/set-mail.sh` on the server |
+
+**The deploy key.** GitHub holds a key made only for deploying (repository secret `STUDIO_DEPLOY_KEY`, with the variables `STUDIO_HOST` and `STUDIO_KNOWN_HOSTS`). On the server, `~ubuntu/.ssh/authorized_keys` lets that key run `deploy/receive.sh` and nothing else: no shell, no forwarding. To take it away, delete its line there; to replace it, make a new key pair, put its line there and its private half in the secret.
 
 The database is `/var/lib/content-studio/studio.sqlite`; a copy is made every day in `backups/` next to it and the last 14 are kept. Logs: `journalctl -u content-studio`. The office firewall blocks addresses under sslip.io and nip.io ("Dynamic DNS"), so use the IP address or a company subdomain.
 
@@ -200,7 +203,41 @@ Nothing calls into Content Studio from outside, and the website needs no new sec
   Optional: `WEBSITE_BRANCH` (default `main`) and `WEBSITE_FILE` (default `src/data/content-studio.json`). Without a token, exports stay in `.data/`, and **Settings → Website hand-off** offers them as a download.
 - Review and merge the website branch.
 
-**Not driven by Content Studio yet**: product and company pages, author bylines, article disclaimers, redirects and new blog art. Each needs a design decision on the website first.
+**Not driven by Content Studio yet**: company pages, author bylines, article disclaimers, redirects and new blog art. Each needs a design decision on the website first.
+
+## Connected to the website (product pages)
+
+Since 21 December 2026 the website's five product pages come from Content Studio too, on the same website branch:
+
+| Page | Address | Kind |
+|---|---|---|
+| Loan Against Securities | `/loan-against-securities` | Product hub |
+| Loan Against Mutual Fund | `/loan-against-mutual-fund` | Product page |
+| Loan Against Shares | `/loan-against-shares` | Product page |
+| Loan Against Mutual Fund Calculator | `/loan-against-mutual-fund-calculator` | Calculator |
+| Loan Against Shares Calculator | `/loan-against-shares-calculator` | Calculator |
+
+**How it works**
+1. Content Studio took over the five pages word for word (`assets/js/data/website-products.js`, imported once by `core/products.js` as PRD-0001 to PRD-0005, each published as v1). The website's own copies were deleted; the website now draws every product page from the export through one route, `src/pages/[product].astro`, with its existing product template.
+2. The site export is now **version 2**: `blog` as before, plus `products.pages`, each with its address, its content and the Content Studio id and version. Publishing or unpublishing a product page hands it to the server exactly as an article does.
+3. The website checks the file with the **same rules** as Content Studio (`src/lib/content-studio.ts` on the website, `core/products.js` here; a test proves the two are identical). A page the website can't draw can't be published.
+
+**Proved on 21 December 2026**: the export Content Studio builds from the imported pages is byte for byte the website's file, and the site built from it is identical to before, page for page (156 of 156 files). A page that exists only in the export (`/loan-against-bonds`, as a test) builds, with its own address in the sitemap. In a real browser, an edit was made, previewed, compared with v1, sent for review, approved and published, and the server's export carried it as v2, with no console errors.
+
+**What an editor sees** (Product Pages in the menu)
+- The page laid out as the website shows it: **Page settings**, **Hero**, each **Section** in page order and the **Closing band**. Each is a card with plain-language fields.
+- Sections and blocks can be added, duplicated, removed (with Undo) and moved up or down. **Add a block** offers the 43 kinds of block the template draws: text, notes, tables, term-and-detail rows, cards, steps, comparisons, FAQs, calculators, documents, buttons and more.
+- **Live preview** beside the editor (desktop, tablet, mobile) updates as you type. Clicking a part of the preview opens it in the editor.
+- **Find & replace** across the whole page.
+- **Checks** name the exact place a problem sits (for example `“Got Questions?” › FAQs › Questions › Question 1 › Answer`), with a **Show me** button.
+- In **Version history**, **Compare** shows what changed since an earlier version, field by field, and **Restore** rolls the page back to it.
+- The five pages are in the website's menus, so their addresses are fixed and they can't be unpublished. New product pages get any free address.
+
+**Not editable here**: the website's header, footer and menus, the calculators' arithmetic, the eligibility form's behaviour and the Horizon hero's photo. These are code on the website. Photos for product pages must be ones the website already has.
+
+Tests: `node --test test/` (add `WEBSITE_DIR=../../Shriram-Credit-Website-src` to also check against the website clone).
+
+The SQLite database in `db/` is not used by the studio. Its tests still expect the old sample data, and 14 of its 19 tests failed before this work too.
 
 ## What is simulated
 
@@ -209,7 +246,7 @@ Nothing calls into Content Studio from outside, and the website needs no new sec
 | Shared studio: the server makes, emails (from a Gmail account) and checks one-time codes, limits attempts, and keeps accounts in its database. Only `@shriramcredit.in` emails can ask to join | Company SSO (for example OIDC/SAML through the identity provider IT chooses) plus MFA, and a company mail service instead of Gmail |
 | No SMS is sent; codes go by email | If mobile codes are wanted: an SMS provider with a registered sender ID and message template (DLT registration, as Indian telecom rules require) |
 | One SQLite database and one server (`server/`), media files on its disk; the browser keeps a working copy and swaps changes every few seconds | A CMS database and API; media in object storage |
-| Publishing an **article** hands the export to this prototype's server, which commits it to the website repository when one is connected (see above). Pages and authors still only wait about 2 seconds and record success | The same hand-off from the CMS backend, then the CMS watches the website's `/version.json` (its `content` field) to confirm the export is live |
+| Publishing an **article** or a **product page** hands the export to this prototype's server, which commits it to the website repository when one is connected (see above). Other pages and authors still only wait about 2 seconds and record success | The same hand-off from the CMS backend, then the CMS watches the website's `/version.json` (its `content` field) to confirm the export is live |
 | Preview links are generated but don't open | Signed, expiring preview URLs served by the website in preview mode |
 | The server never changes or deletes an activity log entry once written | Write-once log storage with the agreed retention period |
 | A copy of the database every day on the same server (14 kept), plus the JSON download | Scheduled database and media backups kept elsewhere, with tested restores against the agreed RPO/RTO |
@@ -235,7 +272,7 @@ cms/
 ├─ server/                    the shared studio: live.js (SQLite database), studio.js (sign-in, requests,
 │                             Team & Access, saving, media), mail.js (emails codes and decisions)
 ├─ deploy/                    server setup, deploy and email scripts; systemd service; Caddy (HTTPS)
-├─ test/                      shared-studio tests: node --test test/
+├─ test/                      shared-studio and product-page tests: node --test test/
 ├─ .data/                     made by server.js: the database, daily backups, the last site export (never served)
 └─ assets/
    ├─ css/cms.css             design system: light/dark, layout, components
@@ -244,11 +281,15 @@ cms/
    ├─ media/                  seed images taken from the website
    └─ js/
       ├─ core/                util, sanitize (HTML allow-list), store (data + seed), rules (business logic),
-      │                       website (export, website checks, hand-off, one-time import)
-      ├─ data/                website-blog.js: the website's blog as it stood, imported once
-      ├─ ui/                  components (icons, modals, menus, toasts), preview (website-style renderer)
+      │                       website (export, website checks, hand-off, one-time import),
+      │                       products (product pages: the website's rules, block catalogue, checks, diff, import)
+      ├─ data/                website-blog.js and website-products.js: the website's blog and product pages
+      │                       as they stood, imported once; tabler-icons.js: the icon names the website has
+      ├─ ui/                  components (icons, modals, menus, toasts), preview (website-style renderer),
+      │                       product-preview (product pages as the website's template draws them)
       ├─ views/               auth (sign-in, account creation, one-time codes), dashboard, content lists,
-      │                       editor, media, authors, reviews, bulk, seo, admin
+      │                       editor, product-builder (the product page editor), media, authors, reviews,
+      │                       bulk, seo, admin
       └─ app.js               shell, router, search (Ctrl K), notifications
 ```
 
