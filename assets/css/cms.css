@@ -33,7 +33,13 @@
   --fill: rgba(24, 24, 26, 0.08);
   --fill-2: rgba(24, 24, 26, 0.045);
   --row-hover: rgba(24, 24, 26, 0.025);
-  --glass: rgba(255, 255, 255, 0.97);
+  /* Apple-style glass: translucent, blurred and saturated, with a light top edge.
+     Used by the top bar, the editor's sticky toolbar, menus, flyouts and toasts. */
+  --glass: rgba(255, 255, 255, 0.72);
+  --glass-bar: rgba(243, 242, 238, 0.6);    /* the frame colour, for the top bar */
+  --glass-blur: blur(24px) saturate(180%);
+  --glass-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --scrim-blur: blur(6px);
   --sidebar: transparent;
 
   --text: #18181a;
@@ -102,7 +108,9 @@
   --fill: rgba(255, 255, 255, 0.09);
   --fill-2: rgba(255, 255, 255, 0.05);
   --row-hover: rgba(255, 255, 255, 0.025);
-  --glass: rgba(30, 30, 33, 0.98);
+  --glass: rgba(30, 30, 33, 0.72);
+  --glass-bar: rgba(14, 14, 15, 0.6);
+  --glass-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --text: #ededeb;
   --text-2: #cfcdc8;
   --text-3: #9c9a93;
@@ -189,9 +197,17 @@ a:focus-visible { border-radius: 4px; box-shadow: var(--focus); }
   height: var(--top-h);
   display: flex; align-items: center; gap: 10px;
   padding: 0 12px 0 14px;
-  background: var(--frame);
+  background: var(--glass-bar);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 .app.env-prod .topbar { box-shadow: inset 0 2px 0 var(--red-dot); }
+/* a hairline under the glass bar that fades in once the work scrolls beneath it */
+.topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line); opacity: 0; pointer-events: none; }
+@supports (animation-timeline: scroll()) {
+  .topbar::after { animation: bar-edge linear both; animation-timeline: scroll(root); animation-range: 0 24px; }
+}
+@keyframes bar-edge { to { opacity: 1; } }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none !important; min-width: calc(var(--sb-w) - 24px); }
 /* The official logo has a white background: multiply drops the white on light surfaces.
    In dark mode the black lettering needs a light plate. */
@@ -281,7 +297,8 @@ a:focus-visible { border-radius: 4px; box-shadow: var(--focus); }
 .nav-item:not(.active) .nav-sub.fly,
 .app.sb-collapsed .nav-item:hover .nav-sub.fly {
   position: fixed; left: calc(var(--sb-w) - 8px); min-width: 196px; margin: 0; padding: 5px; border: 1px solid var(--line);
-  background: var(--surface); border-radius: 10px; box-shadow: var(--shadow-pop); z-index: 80;
+  background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border-radius: 10px; box-shadow: var(--glass-sheen), var(--shadow-pop); z-index: 80;
 }
 .nav-item:not(.active):hover .nav-sub.fly { display: block; }
 .nav-item:not(.active) .nav-sub.fly a { color: var(--text-2); }
@@ -607,7 +624,7 @@ textarea.title-input { display: block; resize: none; overflow: hidden; field-siz
 
 /* rich text editor: content is set in the website's own typeface */
 .rte { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); overflow: clip; }
-.rte-bar { display: flex; align-items: center; gap: 1px; flex-wrap: wrap; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: var(--top-h); z-index: 5; }
+.rte-bar { display: flex; align-items: center; gap: 1px; flex-wrap: wrap; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); position: sticky; top: var(--top-h); z-index: 5; }
 .rte-bar .sepv { width: 1px; height: 18px; background: var(--line); margin: 0 6px; }
 .rte-bar .select { width: 124px; height: 28px; font-size: 13px; box-shadow: none; border-color: transparent; background-color: transparent; }
 .rte-bar .select:hover { background-color: var(--fill-2); }
@@ -754,7 +771,7 @@ pre.code .val { color: #f8c018; }
 
 /* ---------- Overlays ---------- */
 .modal-wrap { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 24px; background: rgba(14, 14, 15, 0); transition: background 0.18s; }
-.modal-wrap.open { background: rgba(14, 14, 15, 0.38); }
+.modal-wrap.open { background: rgba(14, 14, 15, 0.32); -webkit-backdrop-filter: var(--scrim-blur); backdrop-filter: var(--scrim-blur); }
 .modal { width: 100%; max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop); transform: translateY(8px) scale(0.99); opacity: 0; transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.16s; }
 .modal-wrap.open .modal { transform: none; opacity: 1; }
 .modal-head { display: flex; align-items: center; gap: 10px; padding: 16px 12px 8px 20px; }
@@ -764,7 +781,7 @@ pre.code .val { color: #f8c018; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 14px 14px; }
 .modal.full { max-width: min(1400px, 100%) !important; height: calc(100vh - 48px); }
 .modal.full .modal-body { flex: 1; padding: 0; display: flex; flex-direction: column; }
-.popover { position: fixed; z-index: 300; min-width: 200px; padding: 5px; background: var(--glass); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-pop); animation: pop 0.12s ease-out; }
+.popover { position: fixed; z-index: 300; min-width: 200px; padding: 5px; background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--glass-sheen), var(--shadow-pop); animation: pop 0.12s ease-out; }
 @keyframes pop { from { opacity: 0; transform: translateY(-3px); } }
 .popover .mi { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font: 13.5px var(--font); text-align: left; cursor: pointer; white-space: nowrap; }
 .popover .mi:hover, .popover .mi:focus-visible { background: var(--fill-2); outline: none; }
@@ -778,7 +795,7 @@ pre.code .val { color: #f8c018; }
 .popover .mhead { font-size: 12px; font-weight: 500; color: var(--text-4); padding: 6px 9px 4px; }
 .popover .mhead.norm { color: var(--text-3); font-weight: 400; }
 .toasts { position: fixed; bottom: 20px; right: 20px; z-index: 400; display: grid; gap: 8px; justify-items: end; pointer-events: none; }
-.toast { display: flex; align-items: center; gap: 10px; padding: 11px 16px 11px 12px; border-radius: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--line); font-size: 13.5px; font-weight: 500; box-shadow: var(--shadow-pop); animation: toast-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1); pointer-events: auto; max-width: min(460px, calc(100vw - 40px)); }
+.toast { display: flex; align-items: center; gap: 10px; padding: 11px 16px 11px 12px; border-radius: 12px; background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); color: var(--text); border: 1px solid var(--line); font-size: 13.5px; font-weight: 500; box-shadow: var(--glass-sheen), var(--shadow-pop); animation: toast-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1); pointer-events: auto; max-width: min(460px, calc(100vw - 40px)); }
 .toast .ti { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .toast .ti .i { width: 12px; height: 12px; stroke-width: 2.6; }
 .toast.ok .ti { background: var(--green-bg); color: var(--green); }
@@ -1093,3 +1110,14 @@ pre.code .val { color: #f8c018; }
 .site-stat dt { color: var(--text-3); }
 .site-stat dd { margin: 0; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
 .site-cmd { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.6 var(--mono); background: var(--fill-2); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
+
+/* ---------- Glass fallbacks ---------- */
+/* No blur support, or the person asked for less transparency: solid surfaces */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass: rgba(255, 255, 255, 0.98); --glass-bar: var(--frame); }
+  [data-theme="dark"] { --glass: rgba(30, 30, 33, 0.98); --glass-bar: var(--frame); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass: rgba(255, 255, 255, 0.98); --glass-bar: var(--frame); --glass-blur: none; --scrim-blur: none; }
+  [data-theme="dark"] { --glass: rgba(30, 30, 33, 0.98); --glass-bar: var(--frame); }
+}
