@@ -10,7 +10,7 @@
     const type = params.type;
     const key = type;
     if (!listState[key] || query.toString()) {
-      listState[key] = { status: query.get('status') || 'all', cat: '', author: '', owner: '', month: '', q: '', sort: 'updated', dir: 'desc', page: 1, sel: new Set() };
+      listState[key] = { status: query.get('status') || 'all', cat: '', author: '', owner: query.get('owner') || '', month: '', q: '', sort: 'updated', dir: 'desc', page: 1, sel: new Set() };
     }
     const st = listState[key];
     const label = type === 'article' ? 'Articles' : 'Pages';
@@ -59,7 +59,7 @@
             <span style="width:8px"></span>
             <select class="select" id="l-cat" aria-label="Category"><option value="">${type === 'article' ? 'All categories' : 'All sections'}</option>${cats.map((c) => `<option value="${c.id}" ${st.cat === c.id ? 'selected' : ''}>${U.esc(c.name)}</option>`).join('')}</select>
             ${type === 'article' ? `<select class="select" id="l-author" aria-label="Author"><option value="">All authors</option>${S.state.authors.map((a) => `<option value="${a.id}" ${st.author === a.id ? 'selected' : ''}>${U.esc(a.fullName)}</option>`).join('')}</select>` : ''}
-            <select class="select" id="l-owner" aria-label="Owner"><option value="">All owners</option>${S.state.users.map((u) => `<option value="${u.id}" ${st.owner === u.id ? 'selected' : ''}>${U.esc(u.name)}</option>`).join('')}</select>
+            <select class="select" id="l-owner" aria-label="Owner"><option value="">All owners</option>${[...new Set(S.state.content.map((c) => c.owner))].map((id) => [id, S.userName(id)]).sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => `<option value="${U.esc(id)}" ${st.owner === id ? 'selected' : ''}>${U.esc(name)}</option>`).join('')}</select>
             <select class="select" id="l-month" aria-label="Date"><option value="">All dates</option>${months.map((m) => `<option value="${m}" ${st.month === m ? 'selected' : ''}>${new Date(m + '-01').toLocaleString('en-IN', { month: 'long', year: 'numeric' })}</option>`).join('')}</select>
             <div class="search">${UI.icon('search', 'sm')}<input class="input" id="l-q" placeholder="Search ${label.toLowerCase()}" value="${U.esc(st.q)}"></div>
           </div>

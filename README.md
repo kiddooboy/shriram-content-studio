@@ -15,13 +15,13 @@ The look is built on the website's own brand:
 - Shriram gold, warm off-white and near-black;
 - Inter for the interface itself.
 
-The media library is seeded with the site's real photography and illustrations. The sign-in page shows a still mosaic of the same imagery and simple pattern tiles; swap the files in `assets/media/` to change it. The CMS has light and dark modes and works on desktop, tablet and phone.
+The media library is seeded with the site's real photography and illustrations. The sign-in page uses none of it. Its gold panel is drawn in HTML and CSS as an editor's proof sheet for the CMS itself: one page goes from **Draft** to **Review**, **Approve** and **Publish**, marked up by each role in turn (writer, reviewer, approver, publisher), with the block inserter below. It names roles, not people, so it stays true whoever is on the team. The mark-up animates in once per visit; after that only a caret blinks and the live dot glows, and with reduced motion turned on everything stays still. The CMS has light and dark modes and works on desktop, tablet and phone.
 
 ---
 
 ## Open it
 
-**Online:** https://kiddooboy.github.io/shriram-content-studio/ (GitHub Pages). It's the same prototype: sign in with **Continue with Microsoft**, or one of the demo mobile numbers below. Everything stays in your own browser, nothing is sent anywhere, and no SMS goes out. Hosted there, there's no website hand-off server, so **Settings → Website hand-off** offers the export as a download.
+**Online:** https://kiddooboy.github.io/shriram-content-studio/ (GitHub Pages). It's the same prototype: the administrator signs in with their work email (see below). Everything stays in your own browser, nothing is sent anywhere, and no SMS goes out. Hosted there, there's no website hand-off server, so **Settings → Website hand-off** offers the export as a download.
 
 **Option 1: just open the file.** Double-click `index.html` and it opens in Chrome or Edge.
 
@@ -33,49 +33,59 @@ node server.js
 
 Then open **http://localhost:5173/**. The server needs Node 18 or later, has no dependencies, and listens on this computer only.
 
-Data is saved in this browser's storage, so it persists between visits. To start again, sign in as the administrator and use **Settings → Reset Demo Data**.
+Data is saved in this browser's storage, so it persists between visits. To start again, sign in as the administrator and use **Settings → Reset Demo Data**. A reset keeps the sample content and the administrator account, and nobody else.
 
 ---
 
 ## Try it
 
-There are three ways in:
+### Who can get in
 
-- **Sign in with a one-time code.** Enter a work email or mobile number from the table below. A 6-digit code goes to that person's registered mobile, and entering it opens the dashboard.
-- **Create an account.** Enter your name, work email, mobile number and team, check the details, then verify the mobile number with a code. The new account starts with view-only access in UAT. Your team decides which role is requested, and an administrator confirms it under **Users & Roles → Access requests**.
-- **Continue with Microsoft or Google.** These stand in for company single sign-on. Pick any demo user from the list; it is the quickest way to try each role. The real build keeps only the work-account provider company IT uses.
+Content Studio has one administrator: **Yogeshwaran N** (`yogeshwaran.n@shriramcredit.in`), the primary administrator. That account always exists, has every permission in UAT and Production, and nobody can disable, demote or remove it. There are no demo accounts: the eight sample people were removed on 2026-12-19. Their names stay in the activity log and version history, marked *(removed)*, but they cannot sign in.
 
-No SMS is sent in the prototype: the code appears on screen in a yellow note. A code lasts 5 minutes; you can ask for a new one after 30 seconds, and five wrong attempts lock that code. You can switch user at any time from the avatar menu.
+Everyone else gets in only through the administrator:
 
-| User | Mobile | Roles | Good for trying |
-|---|---|---|---|
-| Aarav Mehta | 90000 00101 | Writer | Writing articles, submitting for review, bulk upload |
-| Sneha Kapoor | 90000 00102 | SEO Manager | Canonical / index settings, redirects, variables |
-| Rahul Nair | 90000 00103 | Reviewer | Comments, change requests, rejecting |
-| Divya Menon | 90000 00104 | Approver | Approving content, author profiles, variable changes, batches |
-| Karthik Rao | 90000 00105 | Publisher | Publishing, scheduling, unpublishing, batch publishing |
-| Neha Joshi | 90000 00106 | Writer + Reviewer (UAT only) | Multiple roles; no Production access |
-| CMS Administrator | 90000 00107 | Administrator | Users & roles, access requests, settings, backup, everything |
-| Internal Audit | 90000 00108 | View only | Read-only access; activity log export |
+- **Request access.** On the sign-in page, enter your name, work email, mobile number and team, check the details, and verify the mobile number with a code. That sends a request. It gives **no access** until the administrator approves it.
+- **Added by the administrator.** The administrator can also add someone directly with **Team & Access → Add Person**.
 
-Each team asks for one role: Content & Marketing → Writer, SEO & Digital → SEO Manager, Compliance & Legal → Reviewer, Product & Business → Approver, Web & IT → Publisher, Internal Audit → View only. An administrator can turn off account creation in **Settings → Sign-in & accounts**.
+Ways to sign in:
 
-**A five-minute tour:**
+- **One-time code.** Enter a work email or mobile number. The 6-digit code goes to the registered mobile or, for an account with no mobile (such as the administrator's, until they add one), to the work email.
+- **Continue with Microsoft or Google.** These stand in for company single sign-on: choose your account from the list. The real build keeps only the work-account provider company IT uses.
 
-1. **Aarav**, *Articles*: open **“5 Questions to Ask Before You Pledge Shares”**. The **Checks** box flags the problems:
+No SMS or email is sent in the prototype: the code appears on screen in a yellow note. A code lasts 5 minutes; you can ask for a new one after 30 seconds, and five wrong attempts lock that code.
+
+### Team & Access (administrator only)
+
+**Team & Access** (`#/access`) is the administrator's page. Other people don't see it in the menu, and opening its address shows that it's for the administrator. On it the administrator can:
+
+- **Approve or decline requests to join.** Approving opens the person's details with their team's usual role ticked. The administrator chooses the roles, sees in plain words what those roles allow, and chooses UAT, Production or both. The person gets a welcome notification when they next sign in.
+- **Change anyone's roles and environments**, **disable** an account (temporarily) or **remove** it (it can't sign in again, but its name stays in the history).
+- **Turn requests to join on or off.** When off, the sign-in page doesn't offer Request access.
+- **Make another administrator.** Only the primary administrator can give or take away the Administrator role.
+
+The page also lists removed accounts and shows a table of what each role can do. Every change is recorded in the activity log.
+
+Each team's usual role: Content & Marketing → Writer, SEO & Digital → SEO Manager, Compliance & Legal → Reviewer, Product & Business → Approver, Web & IT → Publisher, Internal Audit → View only. The administrator can give someone different roles.
+
+**A five-minute tour.** The administrator can do everything, but company policy stops anyone approving their own work, so first add two people under **Team & Access → Add Person**: a **Writer** and an **Approver**, each with a made-up mobile number. To act as one of them, sign out and sign in with their number (the code shows on screen).
+
+1. **Writer**, *Articles*: open **“5 Questions to Ask Before You Pledge Shares”**. The **Checks** box flags the problems:
    - a test-site canonical;
    - a `uatlamf` link;
    - an image without alt text;
    - a skipped heading level.
 
    Fix them, then **Submit for Review**.
-2. **Divya** → **Reviews** → approve it. You cannot approve your own work; that is company policy and can be changed in Settings.
-3. **Karthik** → open it → **Publish**. You see the website confirm the page is live, and only then the success message.
-4. **Aarav** → edit the live article:
+2. **Approver** → **Reviews** → approve it.
+3. **Administrator** → open it → **Publish**. You see the website confirm the page is live, and only then the success message.
+4. **Writer** → edit the live article:
    - An SEO-only change keeps the approval.
    - A title change withdraws it. The live version stays until the update is approved and published.
-5. **Bulk Upload** → **Try the sample file**. Five of seven rows fail with clear reasons. Send the two good rows as a batch, approve them as Divya and publish them as Karthik. Upload the same file again: the rows already imported are skipped, not duplicated.
+5. **Writer** → **Bulk Upload** → **Try the sample file**. Five of seven rows fail with clear reasons. Send the two good rows as a batch, approve them as the **Approver** and publish them as the **Administrator**. Upload the same file again: the rows already imported are skipped, not duplicated.
 6. **Administrator** → **Settings** → **Make the next publish fail**, then publish something to see the failure alert and retry.
+
+**In this prototype, accounts live in each browser.** A request to join made on one computer only reaches an administrator who signs in on that same browser. A shared list of people needs the real build's server.
 
 ---
 
@@ -86,8 +96,8 @@ To see these IDs on the screens themselves, open the avatar menu and choose **Sh
 | ID | Feature | In the prototype |
 |---|---|---|
 | **Phase 1 – Foundations & Access** | | |
-| CMS-001 | Secure login | Sign-in with a one-time code to the registered mobile; account creation with mobile verification and admin-confirmed roles; simulated Microsoft or Google work-account sign-in |
-| CMS-002 | Role-based permissions | Users & Roles: multiple roles per person, permission matrix; every button checks the role |
+| CMS-001 | Secure login | Sign-in with a one-time code to the registered mobile (or work email); requests to join with mobile verification, with no access until the administrator approves; simulated Microsoft or Google work-account sign-in |
+| CMS-002 | Role-based permissions | Team & Access (administrator only): approve joiners, multiple roles per person, permission matrix; every button checks the role |
 | CMS-003 | Separate test and live access | UAT / Production switch in the top bar. Access is granted separately. In Production, settings, users and bulk publishing are admin-only |
 | CMS-041 | Protected activity log | Activity Log: append-only, filters, CSV export |
 | **Phase 2 – Core Content Creation** | | |
@@ -157,8 +167,10 @@ Since 18 December 2026 the blog on shriramcredit.in can be driven from Content S
 **How it works**
 1. Content Studio took over the website's 8 live articles word for word: text, order, the three featured on the homepage, breadcrumb labels and art (`assets/js/data/website-blog.js`, imported once by `core/website.js`).
 2. When an article is published or unpublished, Content Studio builds the **site export** (live versions only, never drafts) and hands it to its server (`server.js`).
-3. The website's build runs `npm run cms:pull`, which fetches the export with a read-only token, checks it, and writes `src/data/content-studio.json`. The site then builds as usual.
-4. On UAT, GitHub builds the site and the server picks it up within 5 minutes. Once connected, Content Studio asks GitHub to rebuild after each publish.
+3. The server **commits** the export to the website repository's `main` branch as `src/data/content-studio.json`. If the articles haven't changed, it commits nothing.
+4. That push starts the website's own UAT build, which checks the file (`npm run cms:check`), builds the site and publishes it. The UAT server picks it up within 5 minutes, so a publish is live in about 5 to 15 minutes.
+
+Nothing calls into Content Studio from outside, and the website needs no new secrets. If the commit fails, the publish fails and the previous live version stays.
 
 **What an editor sees**
 - An **On the website** box on each article: feature it on the homepage (three are shown), and its position on the Blogs page.
@@ -167,12 +179,17 @@ Since 18 December 2026 the blog on shriramcredit.in can be driven from Content S
 - **Website checks** in the Checks box. They stop publishing anything the article page can't show: H4 headings, numbered lists, tables, quotes, inline images, an image that isn't one of the website's blog images, or a fourth featured article. Bold, italic and links are allowed but show as plain text, with a warning.
 - **Settings → Website hand-off**: what is live, whether the website would accept it, the last hand-off, **Download Export** and **Send to Website Again**.
 
-**Proved on 18 December 2026** (headless test, 22 steps): the website built from Content Studio's export is identical to today's site, page for page. An article edited, approved and published in Content Studio changed exactly that one page. An unpublished article dropped out. The server refuses requests without the token, from other sites, and for its `.data` folder.
+**Proved on 19 December 2026** (headless test, 22 steps, against a local stand-in for GitHub's contents API): the first commit adds Content Studio's ids and SEO fields to the website's file, and the site built from it is identical to today's, page for page. An article edited, approved and published changed exactly that one page. Sending again with nothing changed commits nothing. With GitHub down, the publish fails and the previous version stays; a clash with another change is retried once; an unpublished article drops out. The token appears in no log line or commit, and the server takes no calls from outside the CMS page.
 
 **To switch it on for UAT** (decisions for IT and the website owner):
-- Host Content Studio's server where GitHub's build can reach it, behind company sign-in. The prototype's server trusts the browser; the real build must check the user on the server.
-- Add the repository secrets `CMS_URL` and `CMS_READ_TOKEN` to Shriram-Credit-Website. The token is in `.data/read-token` on the CMS server, or set your own with `CMS_READ_TOKEN`.
-- For a rebuild after every publish, start the server with `GITHUB_DISPATCH_REPO=Shriram-Credit-Company-Limited/Shriram-Credit-Website` and a `GITHUB_DISPATCH_TOKEN` allowed to send repository dispatches to that repository only.
+- Host Content Studio's server behind company sign-in, with outgoing HTTPS to api.github.com. The prototype's server trusts the browser; the real build must check the user on the server.
+- Give it a GitHub App or fine-grained token with **Contents: read and write on Shriram-Credit-Website only**, and start the server with:
+
+  ```
+  WEBSITE_REPO=Shriram-Credit-Company-Limited/Shriram-Credit-Website WEBSITE_TOKEN=… node server.js
+  ```
+
+  Optional: `WEBSITE_BRANCH` (default `main`) and `WEBSITE_FILE` (default `src/data/content-studio.json`). Without a token, exports stay in `.data/`, and **Settings → Website hand-off** offers them as a download.
 - Review and merge the website branch.
 
 **Not driven by Content Studio yet**: product and company pages, author bylines, article disclaimers, redirects and new blog art. Each needs a design decision on the website first.
@@ -181,11 +198,11 @@ Since 18 December 2026 the blog on shriramcredit.in can be driven from Content S
 
 | In the prototype | In the real build |
 |---|---|
-| Sign-in picks a demo user, or checks a one-time code in the browser | Company SSO (for example OIDC/SAML through the identity provider IT chooses) plus MFA. If mobile codes stay, the server creates, stores (hashed) and checks them, and limits attempts per number and per network address |
+| Sign-in picks an account from a list, or checks a one-time code in the browser; accounts are kept per browser | Company SSO (for example OIDC/SAML through the identity provider IT chooses) plus MFA. If mobile codes stay, the server creates, stores (hashed) and checks them, and limits attempts per number and per network address |
 | One-time codes are shown on screen; no SMS is sent | An SMS provider with a registered sender ID and message template (DLT registration, as Indian telecom rules require) |
-| Anyone can create an account, which starts view-only | Account creation limited to company email domains or to people HR lists, with the email address confirmed too |
+| Anyone can ask to join; nothing is granted until the administrator approves | Account creation limited to company email domains or to people HR lists, with the email address confirmed too |
 | Data is kept in browser storage; media in IndexedDB | A CMS database and API; media in object storage |
-| Publishing an **article** hands the export to this prototype's server, which the website build reads (see above). Pages and authors still only wait about 2 seconds and record success | The same hand-off from the CMS backend, then the CMS watches the website's `/version.json` (its `content` field) to confirm the export is live |
+| Publishing an **article** hands the export to this prototype's server, which commits it to the website repository when one is connected (see above). Pages and authors still only wait about 2 seconds and record success | The same hand-off from the CMS backend, then the CMS watches the website's `/version.json` (its `content` field) to confirm the export is live |
 | Preview links are generated but don't open | Signed, expiring preview URLs served by the website in preview mode |
 | Activity log entries are frozen in memory | Write-once log storage with the agreed retention period |
 | Backup is a JSON download | Scheduled database and media backups with tested restores against the agreed RPO/RTO |
@@ -207,8 +224,8 @@ They are written so they can move to the backend and keep the same behaviour.
 ```
 cms/
 ├─ index.html                 entry page
-├─ server.js                  optional local server (no dependencies); also the website hand-off API
-├─ .data/                     made by server.js: the last site export and the read token (never served)
+├─ server.js                  optional local server (no dependencies); also commits each publish to the website repo
+├─ .data/                     made by server.js: the last site export (never served)
 └─ assets/
    ├─ css/cms.css             design system: light/dark, layout, components
    ├─ brand/                  official Shriram Credit logo, and the tab icon made from its mascot
@@ -226,7 +243,7 @@ cms/
 
 ## Decisions still open in the scope document
 
-- Login method and extra verification (CMS-001). The prototype offers mobile one-time codes and Microsoft or Google work-account sign-in; the real build may need only one. Also open: who may create their own account, and whether the team they pick should decide the role they request
+- Login method and extra verification (CMS-001). The prototype offers mobile one-time codes and Microsoft or Google work-account sign-in; the real build may need only one. Also open: who may ask to join, and who besides the primary administrator should approve requests
 - Self-approval policy (CMS-015)
 - What counts as a major change (CMS-016)
 - Mandatory disclaimer sections (CMS-044)

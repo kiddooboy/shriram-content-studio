@@ -214,7 +214,7 @@
 
     /* ---------- markup ---------- */
     const permalinkHtml = () => {
-      const isHome = item.id === 'PG-0001';
+      const isHome = R.isHome(item);
       const base = st.prodBase + (type === 'article' ? '/blogs/' : '/');
       if (editingSlug) return `<span>Address:</span><span class="url">${esc(base)}</span><input class="input" id="slug-in" value="${esc(d.slug)}" aria-label="Web address"><button class="btn btn-sm" id="slug-ok">OK</button><button class="btn btn-sm btn-plain" id="slug-cancel">Cancel</button>`;
       return `<span>Address:</span><span class="url">${esc(base)}<b>${esc(d.slug || (isHome ? '' : '…'))}</b></span>${!isHome && canContent ? '<button class="btn btn-sm btn-ghost" id="slug-edit">Edit</button>' : ''}${item.live && R.pathOf(d) !== R.pathOf(item, (R.versionSnap(item, item.live.v) || {}).slug) ? `<span class="chip t-orange">${UI.icon('alert', 'xs')}Live address changes: a redirect will be needed</span>` : ''}`;
@@ -557,7 +557,7 @@
         else if (f === 'listing.order') U.set(d, f, val === '' || !Number.isFinite(+val) ? null : Math.max(1, Math.round(+val)));
         else U.set(d, f, val);
         if (f === 'title' && slugAuto) {
-          d.slug = type === 'page' && item.id === 'PG-0001' ? '' : U.slugify(val);
+          d.slug = R.isHome(item) ? '' : U.slugify(val);
           el.querySelector('#permalink').innerHTML = permalinkHtml(); bindPermalink();
         }
         changed(f);
@@ -736,7 +736,7 @@
     function save({ auto = false, quiet = false } = {}) {
       if (readOnly) return false;
       syncBody();
-      if (!d.slug && d.title && !(type === 'page' && item.id === 'PG-0001')) d.slug = U.slugify(d.title);
+      if (!d.slug && d.title && !R.isHome(item)) d.slug = U.slugify(d.title);
       const before = item.status;
       const wasNew = !item.id;
       FIELDS.forEach((f) => { item[f] = U.clone(d[f]); });
@@ -916,7 +916,11 @@
             },
           });
           const out = wrap.querySelector('#pres');
-          if (r.ok && r.exportId) out.innerHTML = `<div class="banner ok">${UI.icon('check')}<div><b>Sent to the website build.</b> It goes live on the website when the build has run${r.rebuild ? ' (requested now, usually 5 to 15 minutes)' : ''}.${r.url ? `<br><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>` : ''}<br><span class="small muted">${U.fmtDateTime(r.at)} ${U.tzLabel()} · Job ${esc(r.jobRef)} · export ${esc(r.exportId)}</span></div></div>`;
+          const w = r.website;
+          const said = !w || !w.configured ? '<b>Published in Content Studio.</b> No website repository is connected to this server yet, so the website does not have it. Settings → Website hand-off can download it.'
+            : w.unchanged ? '<b>Published.</b> The website repository already has this content.'
+              : `<b>Sent to the website.</b> Committed to the website repository, which starts its UAT build. The page is usually live in 5 to 15 minutes.${w.url ? ` <a href="${esc(w.url)}" target="_blank" rel="noopener">View the commit</a>` : ''}`;
+          if (r.ok && r.exportId) out.innerHTML = `<div class="banner ok">${UI.icon('check')}<div>${said}${r.url ? `<br><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>` : ''}<br><span class="small muted">${U.fmtDateTime(r.at)} ${U.tzLabel()} · Job ${esc(r.jobRef)} · export ${esc(r.exportId)}${w && w.commit ? ` · commit ${esc(String(w.commit).slice(0, 7))}` : ''}</span></div></div>`;
           else if (r.ok) out.innerHTML = `<div class="banner ok">${UI.icon('check')}<div><b>Live and confirmed by the website.</b>${r.url ? `<br><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>` : ''}<br><span class="small muted">${U.fmtDateTime(r.at)} ${U.tzLabel()} · Job ${esc(r.jobRef)} · cache refreshed</span></div></div>`;
           else out.innerHTML = `<div class="banner err">${UI.icon('alert')}<div><b>Publishing failed.</b> ${esc(r.error)}${r.jobRef ? `<br><span class="small muted">Job ${esc(r.jobRef)} · publishers have been notified · you can retry from the Publish box</span>` : ''}</div></div>`;
           const done = wrap.querySelector('#pub-done');

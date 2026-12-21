@@ -18,7 +18,8 @@
     [/^\/bulk$/, 'bulk', []],
     [/^\/seo\/(redirects|variables|sitemap|schema)$/, 'seo', ['tab']],
     [/^\/activity$/, 'activity', []],
-    [/^\/users$/, 'users', []],
+    [/^\/access$/, 'access', []],
+    [/^\/users$/, 'access', []], // the old Users & Roles address
     [/^\/settings$/, 'settings', []],
   ];
 
@@ -36,7 +37,7 @@
     { id: 'seo', label: 'SEO', icon: 'globe', href: '#/seo/redirects', match: /^\/seo/, sub: [['Redirects', '#/seo/redirects'], ['Variables', '#/seo/variables'], ['XML Sitemap', '#/seo/sitemap'], ['Structured Data', '#/seo/schema']] },
     { sep: 'Admin' },
     { id: 'activity', label: 'Activity Log', icon: 'clock', href: '#/activity', match: /^\/activity/ },
-    { id: 'users', label: 'Users & Roles', icon: 'people', href: '#/users', match: /^\/users/ },
+    { id: 'access', label: 'Team & Access', icon: 'people', href: '#/access', match: /^\/(access|users)/, perm: 'users.manage', badge: () => S.state.users.filter((u) => u.pending && u.active).length },
     { id: 'settings', label: 'Settings', icon: 'sliders', href: '#/settings', match: /^\/settings/ },
   ];
 
@@ -118,9 +119,7 @@
     $('user-btn').onclick = (e) => UI.menu(e.currentTarget, [
       { html: `<div style="display:flex;gap:10px;align-items:center;padding:8px 10px 10px">${UI.avatar(me, 'lg')}<div><div style="font-weight:600">${U.esc(me.name)}</div><div class="small muted">${U.esc(me.email)}</div><div style="margin-top:4px">${UI.roleChips(me.roles)}</div></div></div>` },
       { divider: true },
-      { header: 'Switch user (prototype)' },
-      ...S.state.users.filter((u) => u.active && u.id !== me.id).map((u) => ({ label: `${u.name}`, icon: 'person', kbd: u.roles.map(R.roleLabel).join(', '), onClick: () => switchUser(u.id) })),
-      { divider: true },
+      ...(R.can('users.manage') ? [{ label: 'Team & Access', icon: 'people', onClick: () => A.go('#/access') }] : []),
       { label: S.state.showReq ? 'Hide requirement IDs' : 'Show requirement IDs', icon: 'tag', kbd: 'Prototype', onClick: () => { S.state.showReq = !S.state.showReq; S.save(); applyTheme(); } },
       { label: 'Sign out', icon: 'logout', onClick: signOut },
     ], { align: 'right', width: 330 });
@@ -130,7 +129,7 @@
     const { path } = parseHash();
     const sb = document.getElementById('sidebar');
     const curHash = location.hash;
-    sb.innerHTML = NAV.map((n) => {
+    sb.innerHTML = NAV.filter((n) => !n.perm || R.can(n.perm)).map((n) => {
       if (n.sep) return `<div class="nav-sep">${n.sep}</div>`;
       const active = n.match.test(path);
       const badge = n.badge ? n.badge() : 0;
@@ -170,17 +169,6 @@
     S.save();
     renderTop(); renderNav(); route();
     UI.toast(env === 'prod' ? 'You are now in Production' : 'You are now in UAT (test)', env === 'prod' ? 'warn' : 'ok');
-  }
-  async function switchUser(id) {
-    if (A.guard && !(await A.guard())) return;
-    A.guard = null;
-    const u = S.state.users.find((x) => x.id === id);
-    S.state.currentUserId = id;
-    if (S.state.env === 'prod' && !u.access.prod) S.state.env = 'uat';
-    S.log('Switched user (prototype)', { kind: 'user', id, title: u.name });
-    S.save();
-    renderShell(); route();
-    UI.toast(`Signed in as ${u.name} · ${u.roles.map(R.roleLabel).join(', ')}`, 'info');
   }
   async function signOut() {
     if (A.guard && !(await A.guard())) return;
@@ -262,9 +250,9 @@
       ['Go to Dashboard', '#/dashboard', 'grid'], ['All Articles', '#/content/article', 'doc'], ['All Pages', '#/content/page', 'pages'],
       ['Media Library', '#/media', 'photo'], ['Authors', '#/authors', 'person'], ['Reviews', '#/reviews', 'seal'], ['Bulk Upload', '#/bulk', 'tray'],
       ['Redirects', '#/seo/redirects', 'branch'], ['Variables', '#/seo/variables', 'braces'], ['XML Sitemap', '#/seo/sitemap', 'sitemap'],
-      ['Activity Log', '#/activity', 'clock'], ['Users & Roles', '#/users', 'people'], ['Settings', '#/settings', 'sliders'],
+      ['Activity Log', '#/activity', 'clock'], ['Team & Access', '#/access', 'people', 'users.manage'], ['Settings', '#/settings', 'sliders'],
       ['New Article', '#/edit/article/new', 'plus'],
-    ];
+    ].filter((c) => !c[3] || R.can(c[3]));
     let sel = 0, results = [];
     const m = UI.modal({
       title: null, width: 640, className: 'palette',
@@ -307,7 +295,9 @@
   /* ------------------------------------------------------------------ */
   async function boot() {
     applyTheme();
-    if (!S.me()) { renderLogin(1); return; }
+    const me = S.me();
+    // only active, approved people get in; anyone else goes back to sign-in
+    if (!me || !me.active || me.pending) { S.state.currentUserId = null; renderLogin(1); return; }
     document.title = 'Content Studio CMS · Shriram Credit';
     renderShell();
     lastHash = location.hash || '#/dashboard';

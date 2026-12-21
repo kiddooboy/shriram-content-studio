@@ -10,6 +10,9 @@
   const MAX_ROWS = 500;
   const MAX_FILE_MB = 5;
   const st = () => S.state.settings;
+  /* Real IDs for examples and the sample file: an approved author profile, and the website's blog art by its place on the site */
+  const liveAuthorId = () => (S.state.authors.find((a) => a.live) || {}).id || 'AUT-001';
+  const artId = (name, fallback) => (S.state.media.find((m) => m.sitePath === '/images/blog/' + name) || {}).id || fallback;
 
   /* ---- Templates (CMS-021). Older versions are rejected. ---- */
   const col = (name, req, rule, example) => ({ name, req, rule, example });
@@ -21,12 +24,12 @@
         col('title', true, '10–120 characters. Shown as the H1.', 'How to Read Your Loan Statement'),
         col('slug', false, 'Lowercase letters, numbers and hyphens. Made from the title if empty.', 'how-to-read-your-loan-statement'),
         col('category', true, 'Category ID or exact name.', 'CAT-04'),
-        col('author_id', true, 'ID of an approved author profile.', 'AUT-002'),
+        col('author_id', true, 'ID of an approved author profile.', liveAuthorId()),
         col('summary', true, 'One or two sentences.', 'A line-by-line guide to your monthly loan statement.'),
         col('body', true, 'At least 20 words. Leave a blank line between paragraphs; start a line with “## ” for a heading. HTML is cleaned.', 'Your statement shows…'),
         col('seo_title', false, `Guidance: ${st().seoTitleMin}–${st().seoTitleMax} characters.`, 'How to Read Your Loan Statement | Shriram Credit'),
         col('meta_description', false, `Guidance: ${st().metaMin}–${st().metaMax} characters.`, 'Understand each line of your loan statement…'),
-        col('image_id', true, 'One of the website’s blog images, by its Media ID.', 'MED-003'),
+        col('image_id', true, 'One of the website’s blog images, by its Media ID.', artId('credit-score', 'MED-002')),
         col('image_alt', false, 'Required if the library image has no alt text.', ''),
         col('index', false, 'yes or no. Default yes.', 'yes'),
       ],
@@ -65,15 +68,16 @@
 
   /* Sample with deliberate problems, to see the row-by-row report. */
   const sampleRows = () => {
+    const aut = liveAuthorId();
     const body = 'Your monthly statement lists the amount you have drawn, the interest charged for the month and the value of your pledged securities.\n\n## Interest for the month\nInterest is charged only on the amount you use, at rates from {{rate_from}}% p.a.\n\n## Drawing power\nYour drawing power changes with the market value of the securities you have pledged.';
     return [
-      ['sample-001', 'How to Read Your Loan Against Securities Statement', '', 'CAT-01', 'AUT-002', 'A line-by-line guide to your monthly loan statement.', body, 'How to Read Your Loan Statement | Shriram Credit', 'Understand drawing power, interest and pledged value on your Loan Against Securities statement, line by line.', 'MED-002', '', 'yes'],
-      ['sample-002', 'Five Habits That Keep Your Credit Score Healthy', '', 'Credit & Borrowing', 'AUT-003', 'Small, regular habits that protect your credit score.', 'Paying on time, keeping card balances low and avoiding many loan applications at once are the habits that matter most for your credit score over the long term.', 'Five Simple Habits That Keep Your Credit Score Healthy Through Every Season of Life | Shriram Credit', '', 'MED-003', '', 'yes'],
-      ['sample-003', 'What Compliance Checks Happen Before a Loan Is Approved', '', 'CAT-05', 'AUT-004', 'The checks a lender completes before approving your loan.', 'Before approval, a lender confirms your identity, checks the securities you pledge and reviews your repayment capacity, in line with regulations from the Reserve Bank of India.', '', '', 'MED-004', '', 'yes'],
-      ['sample-004', 'Margin Calls Explained Simply', '', 'Market Updates', 'AUT-002', 'A plain guide to margin calls.', 'If your pledged value falls, the lender may ask you to add securities or repay part of the loan. <a href="https://uatlamf.shriramcredit.in/">See the test calculator</a> for an example with your own numbers today.', '', '', 'MED-007', '', 'yes'],
-      ['sample-005', 'How Interest-Only Repayment Works', 'how-interest-only-repayment-works', 'CAT-01', 'AUT-003', 'Pay interest only on what you use.', 'With a loan against securities you usually pay interest only, every month, on the amount you have used, and repay the principal whenever it suits you best.', '', '', 'MED-008', '', 'yes'],
-      ['sample-001', 'Duplicate Row With the Same Key', '', 'CAT-01', 'AUT-002', 'This row repeats an external key.', 'This row uses the same external key as the first row in the file, so it is rejected to avoid creating the same article twice by mistake.', '', '', '', '', 'yes'],
-      ['sample-007', 'Year-End Tax Planning and Your Pledged Funds', '', 'CAT-04', 'AUT-001', '', 'Year-end is a good time to review your pledged funds, your outstanding amount and any capital gains you may have booked earlier in the year before planning repayments.', '', '', 'MED-099', '', 'maybe'],
+      ['sample-001', 'How to Read Your Loan Against Securities Statement', '', 'CAT-01', aut, 'A line-by-line guide to your monthly loan statement.', body, 'How to Read Your Loan Statement | Shriram Credit', 'Understand drawing power, interest and pledged value on your Loan Against Securities statement, line by line.', artId('las', 'MED-001'), '', 'yes'],
+      ['sample-002', 'Five Habits That Keep Your Credit Score Healthy', '', 'Credit & Borrowing', aut, 'Small, regular habits that protect your credit score.', 'Paying on time, keeping card balances low and avoiding many loan applications at once are the habits that matter most for your credit score over the long term.', 'Five Simple Habits That Keep Your Credit Score Healthy Through Every Season of Life | Shriram Credit', '', artId('credit-score', 'MED-002'), '', 'yes'],
+      ['sample-003', 'What Compliance Checks Happen Before a Loan Is Approved', '', 'CAT-05', 'AUT-999', 'The checks a lender completes before approving your loan.', 'Before approval, a lender confirms your identity, checks the securities you pledge and reviews your repayment capacity, in line with regulations from the Reserve Bank of India.', '', '', artId('debt-management', 'MED-003'), '', 'yes'],
+      ['sample-004', 'Margin Calls Explained Simply', '', 'Market Updates', aut, 'A plain guide to margin calls.', 'If your pledged value falls, the lender may ask you to add securities or repay part of the loan. <a href="https://uatlamf.shriramcredit.in/">See the test calculator</a> for an example with your own numbers today.', '', '', artId('market-timing', 'MED-004'), '', 'yes'],
+      ['sample-005', 'How a Loan Against Securities Can Help', 'how-a-loan-against-securities-can-help', 'CAT-01', aut, 'Borrow against your investments without selling them.', 'With a loan against securities you usually pay interest only, every month, on the amount you have used, and repay the principal whenever it suits you best.', '', '', artId('key-fact-statement', 'MED-005'), '', 'yes'],
+      ['sample-001', 'Duplicate Row With the Same Key', '', 'CAT-01', aut, 'This row repeats an external key.', 'This row uses the same external key as the first row in the file, so it is rejected to avoid creating the same article twice by mistake.', '', '', '', '', 'yes'],
+      ['sample-007', 'Year-End Tax Planning and Your Pledged Funds', '', 'CAT-04', aut, '', 'Year-end is a good time to review your pledged funds, your outstanding amount and any capital gains you may have booked earlier in the year before planning repayments.', '', '', 'MED-099', '', 'maybe'],
     ];
   };
 
@@ -201,7 +205,7 @@
             if (!m) err('image_id', `${v.image_id} is not in the media library.`);
             else if (!m.sitePath) err('image_id', `${m.id} is not one of the website’s blog images, so the article could not go live with it.`);
             else if (!m.alt && !m.decorative && !v.image_alt) err('image_alt', `${m.id} has no alt text in the library; add image_alt.`);
-          } else err('image_id', 'Required: one of the website’s blog images (see the Media library), for example MED-002.');
+          } else err('image_id', `Required: one of the website’s blog images (see the Media library), for example ${artId('las', 'MED-001')}.`);
         }
         if (!row.duplicate && kind === 'pages') {
           if (!R.TEMPLATES[(v.template || '').toLowerCase()]) err('template', v.template ? `“${v.template}” is not a template. Use ${Object.keys(R.TEMPLATES).join(', ')}.` : 'Required.');

@@ -18,16 +18,34 @@
 
   W.FORMAT = 'content-studio/site-export';
   W.FEATURED = 3;
-  /* The website's blog art: its base path and the copy bundled in assets/media/ */
+  /* The website's blog art: its base path, the copy bundled in assets/media/ and that file's size in bytes (all 800 × 500) */
   W.BLOG_IMAGES = {
-    '/images/blog/las': 'las-800.webp',
-    '/images/blog/credit-score': 'credit-score-800.webp',
-    '/images/blog/debt-management': 'debt-management-800.webp',
-    '/images/blog/market-timing': 'market-timing-800.webp',
-    '/images/blog/key-fact-statement': 'key-fact-statement-800.webp',
-    '/images/blog/mutual-funds': 'mutual-funds-800.webp',
-    '/images/blog/mistakes': 'mistakes-800.webp',
-    '/images/blog/documents': 'documents-800.webp',
+    '/images/blog/las': ['las-800.webp', 8322],
+    '/images/blog/credit-score': ['credit-score-800.webp', 8318],
+    '/images/blog/debt-management': ['debt-management-800.webp', 7810],
+    '/images/blog/market-timing': ['market-timing-800.webp', 7598],
+    '/images/blog/key-fact-statement': ['key-fact-statement-800.webp', 5766],
+    '/images/blog/mutual-funds': ['mutual-funds-800.webp', 5932],
+    '/images/blog/mistakes': ['mistakes-800.webp', 6872],
+    '/images/blog/documents': ['documents-800.webp', 15044],
+  };
+  /* Each website article's place in the studio: the ID it has always had here, and its category */
+  const PLACES = {
+    'how-a-loan-against-securities-can-help': ['ART-0001', 'CAT-01'],
+    'mastering-your-credit-score-a-guide-to-smarter-financial-decisions': ['ART-0002', 'CAT-05'],
+    'debt-management-strategies-how-to-stay-on-top-of-your-loans': ['ART-0003', 'CAT-04'],
+    'common-mistakes-to-avoid-when-borrowing-against-mutual-funds': ['ART-0004', 'CAT-02'],
+    'documents-you-need-to-unlock-funds-with-a-loan-against-securities': ['ART-0005', 'CAT-01'],
+    'how-loan-against-securities-helps-you-avoid-market-timing-risks': ['ART-0006', 'CAT-01'],
+    'why-a-loan-against-mutual-funds-is-a-smart-alternative': ['ART-0007', 'CAT-02'],
+    'why-the-key-fact-statement-is-your-best-friend-when-taking-a-loan': ['ART-0008', 'CAT-05'],
+  };
+  /* The website names the company, not a person, as the author of its articles
+     (the article page's structured data), so the studio does the same. */
+  const COMPANY = {
+    fullName: 'Shriram Credit Company Limited', title: 'The company',
+    bio: 'Shriram Credit Company Limited is a Non-Banking Financial Company (Non-Deposit Taking), registered with the Reserve Bank of India.',
+    credentials: '', links: [{ label: 'Website', url: 'https://www.shriramcredit.in' }],
   };
 
   /* Server hand-off is available when the prototype is served by server.js */
@@ -205,7 +223,8 @@
   };
 
   /* ---------------- hand-off to the server ---------------- */
-  /* -> { ok, skipped?, exportId?, error? } */
+  /* The server commits the export into the website repository, which starts the
+     website build. -> { ok, skipped?, exportId?, website?: { configured, commit?, url?, unchanged? }, error? } */
   W.push = async (reason) => {
     if (!W.served()) return { ok: true, skipped: true };
     const { data, errors, notes } = W.buildExport();
@@ -219,8 +238,9 @@
       if (res.status === 404 || res.status === 405) return { ok: true, skipped: true, noApi: true };
       const body = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, error: body.error || `HTTP ${res.status}` };
-      S().state.website = { exportId: data.exportId, at: data.generatedAt, errors, notes, dispatch: body.dispatch || null };
-      return { ok: true, exportId: data.exportId, errors, dispatch: body.dispatch };
+      const website = body.website || { configured: false };
+      S().state.website = { exportId: data.exportId, at: data.generatedAt, errors, notes, website };
+      return { ok: true, exportId: data.exportId, errors, website };
     } catch (e) {
       return { ok: false, error: 'the Content Studio server did not answer' };
     }
@@ -234,53 +254,80 @@
     } catch (e) { return null; }
   };
 
-  /* ---------------- one-time import of the website's blog ---------------- */
-  /* Applies data/website-blog.js (the website's own export) to the articles
-     with the same web address, word for word. On a fresh seed it becomes v1;
-     on older saved data it is a new version, made live, recorded in the log. */
-  W.importBlog = (state, { fresh = false } = {}) => {
+  /* ---------------- the website's blog, taken over word for word ---------------- */
+  W.isSiteArticle = (c) => {
+    const src = window.CMS_WEBSITE_BLOG;
+    return !!(src && src.blog) && c.type === 'article' && src.blog.articles.some((a) => a.slug === c.slug);
+  };
+
+  /* The author profile for the company; made once, already approved and live. */
+  W.companyAuthor = (st, at) => {
+    let a = st.authors.find((x) => x.company);
+    if (a) return a;
+    st.counters.author = (st.counters.author || 0) + 1;
+    a = Object.assign(U().clone(COMPANY), {
+      id: 'AUT-' + U().pad(st.counters.author, 3), company: true, status: 'published', v: 1, owner: 'system',
+      createdAt: at, updatedAt: at, comments: [], submittedBy: null,
+      approval: { by: 'system', at, v: 1 }, live: { v: 1, at, by: 'system' },
+      publishLog: [{ at, by: 'system', v: 1, result: 'success', jobRef: '', message: 'Matches the website: its articles name the company as the author' }],
+    });
+    a.versions = [{ v: 1, at, by: 'system', note: 'Set up from the website', snapshot: S().authorSnap(a) }];
+    st.authors.unshift(a);
+    return a;
+  };
+
+  /* Applies data/website-blog.js (the website's own export) word for word: each of its
+     articles gets one version, made by the system, live, exactly as the website shows it.
+     Articles missing from the studio are created. skip(item) leaves an article alone
+     (someone has worked on it in the studio since). -> number of articles taken over */
+  W.importBlog = (state, { at = new Date().toISOString(), skip = () => false } = {}) => {
     const src = window.CMS_WEBSITE_BLOG;
     if (!src || !src.blog) return 0;
     const st = state;
     // the blog art as media, each knowing its place on the website
-    Object.entries(W.BLOG_IMAGES).forEach(([sitePath, file]) => {
+    Object.entries(W.BLOG_IMAGES).forEach(([sitePath, [file, size]]) => {
       let m = st.media.find((x) => x.sitePath === sitePath) || st.media.find((x) => x.name === file || (x.src || '').endsWith('/' + file));
       const a = src.blog.articles.find((x) => x.image === sitePath);
       if (!m) {
         st.counters.media = (st.counters.media || 0) + 1;
-        m = { id: 'MED-' + U().pad(st.counters.media, 3), name: file, type: 'image/webp', size: 0, width: 800, height: 500, alt: '', decorative: false, title: 'Blog: ' + file.replace(/-800\.webp$/, '').replace(/-/g, ' '), src: 'assets/media/' + file, uploadedBy: 'USR-01', uploadedAt: new Date().toISOString() };
+        m = { id: 'MED-' + U().pad(st.counters.media, 3), name: file, type: 'image/webp', size, width: 800, height: 500, alt: '', decorative: false, title: 'Blog: ' + file.replace(/-800\.webp$/, '').replace(/-/g, ' '), src: 'assets/media/' + file, uploadedBy: 'system', uploadedAt: at };
         st.media.push(m);
       }
-      m.sitePath = sitePath;
+      Object.assign(m, { sitePath, name: file, size, width: 800, height: 500, src: 'assets/media/' + file, type: 'image/webp', decorative: false });
       if (a) m.alt = a.alt;
     });
+    const author = W.companyAuthor(st, at);
+    const taken = new Set(st.content.map((c) => c.id));
     let n = 0;
     src.blog.articles.forEach((a, i) => {
-      const it = st.content.find((c) => c.type === 'article' && c.slug === a.slug);
-      if (!it) return;
-      if (!fresh && it.v !== (it.live || {}).v) return; // unpublished edits in progress: leave them alone
+      let it = st.content.find((c) => c.type === 'article' && c.slug === a.slug);
+      if (it && skip(it)) return;
+      const [placeId, category] = PLACES[a.slug] || [];
+      if (!it) {
+        let id = placeId && !taken.has(placeId) ? placeId : null;
+        while (!id || taken.has(id)) { st.counters.article = (st.counters.article || 0) + 1; id = 'ART-' + U().pad(st.counters.article); }
+        taken.add(id);
+        if (placeId === id) st.counters.article = Math.max(st.counters.article || 0, +id.slice(4));
+        it = { id, type: 'article', template: 'article', blocks: [], slug: a.slug, category: category || '', seo: { h1: '', canonical: '', index: true, follow: true, schema: 'BlogPosting' } };
+        st.content.push(it);
+      }
       const m = st.media.find((x) => x.sitePath === a.image);
-      const title = a.title.length > 40 ? a.title.split(' - ')[0] : a.title;
+      const short = a.title.length > 40 ? a.title.split(' - ')[0] : a.title;
       Object.assign(it, {
         title: a.title, summary: a.excerpt, body: W.blocksToHtml(a.body),
         imageId: m ? m.id : null, imageAlt: null, imageDecorative: false,
         listing: { featured: !!a.featured, order: i + 1 },
+        category: it.category || category || '', authorId: author.id, related: [], disclaimers: ['standard'],
+        status: 'published', owner: 'system', createdAt: at, updatedAt: at, v: 1,
+        comments: [], schedule: null, lastError: null, submittedBy: null, batchRef: null, externalKey: null,
+        approval: { by: 'system', at, v: 1 }, live: { v: 1, at, by: 'system', url: null },
+        publishLog: [{ at, by: 'system', v: 1, result: 'success', jobRef: '', message: 'Already live on the website when Content Studio took it over' }],
       });
-      it.seo = Object.assign({}, it.seo, { title: `${title} | Shriram Credit`, description: a.excerpt, crumb: a.crumb || '' });
-      const snap = S().contentSnap(it);
-      if (fresh) {
-        it.versions = [{ v: 1, at: it.updatedAt, by: it.owner, note: 'Imported from current website', snapshot: snap }];
-      } else {
-        const at = new Date().toISOString();
-        it.v = (it.v || 1) + 1;
-        it.versions = [{ v: it.v, at, by: 'system', note: `Imported word for word from the website (${src.exportId})`, snapshot: snap }, ...(it.versions || [])];
-        it.updatedAt = at;
-        it.approval = { by: 'system', at, v: it.v };
-        if (it.live) it.live = Object.assign({}, it.live, { v: it.v });
-      }
+      it.seo = Object.assign({}, it.seo, { title: `${short} | Shriram Credit`, description: a.excerpt, crumb: a.crumb || '' });
+      it.versions = [{ v: 1, at, by: 'system', note: `Imported word for word from the website (${src.exportId})`, snapshot: S().contentSnap(it) }];
       n++;
     });
-    st.websiteImport = { exportId: src.exportId, at: new Date().toISOString(), articles: n };
+    st.websiteImport = { exportId: src.exportId, at, articles: n };
     return n;
   };
 })(window.CMS);

@@ -28,6 +28,7 @@
         || (R.can('content.review') || R.can('content.approve') ? 'review' : R.can('content.publish') ? 'approved' : R.can('content.edit') ? 'changes' : 'review');
     }
     if (query.get('tab')) tab = query.get('tab');
+    if (query.get('mine')) mine = query.get('mine') === '1';
     const cur = TABS.find((t) => t.id === tab) || TABS[0];
 
     const contentRow = (it) => {

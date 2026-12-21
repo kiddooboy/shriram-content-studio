@@ -15,7 +15,7 @@
     reviewer: { label: 'Reviewer', desc: 'Comments, requests changes or rejects content in review.' },
     approver: { label: 'Approver', desc: 'Approves content, author profiles and variable changes before they go live.' },
     publisher: { label: 'Publisher', desc: 'Publishes, schedules and unpublishes approved content.' },
-    admin: { label: 'Administrator', desc: 'Everything, plus users, roles and settings.' },
+    admin: { label: 'Administrator', desc: 'Everything, plus who can join, their roles and access, and settings.' },
     viewer: { label: 'View only', desc: 'Can see content and the activity log but cannot change anything.' },
   };
   const P = {
@@ -57,13 +57,13 @@
     'content.unpublish': 'Unpublish & retire', 'media.upload': 'Upload media', 'media.delete': 'Delete unused media',
     'authors.edit': 'Edit author profiles', 'authors.approve': 'Approve author profiles', 'redirects.manage': 'Manage redirects',
     'variables.manage': 'Edit variables', 'variables.approve': 'Approve variable changes', 'bulk.upload': 'Bulk upload',
-    'bulk.approve': 'Approve batches', 'bulk.publish': 'Publish batches', 'users.manage': 'Manage users & roles', 'settings.manage': 'Change settings',
+    'bulk.approve': 'Approve batches', 'bulk.publish': 'Publish batches', 'users.manage': 'Approve joiners, give roles & access', 'settings.manage': 'Change settings',
     'disclaimer.remove': 'Remove mandatory disclaimers',
   };
 
   R.can = (perm, user) => {
     user = user || S.me();
-    if (!user || !user.active) return false;
+    if (!user || !user.active || user.pending) return false;
     if (user.roles.includes('admin')) return true;
     if (user.roles.includes('viewer') && user.roles.length === 1) return false;
     if (S.state.env === 'prod' && PROD_ONLY_ADMIN.has(perm)) return false;
@@ -187,13 +187,15 @@
     if (it.type === 'article') return '/blogs/' + (slug || '');
     return slug ? '/' + slug : '/';
   };
+  /* The home page is the one page whose address is the site root. None is made in the studio yet. */
+  R.isHome = (it) => !!it && it.type === 'page' && it.home === true;
   R.base = () => (S.state.env === 'prod' ? S.state.settings.prodBase : S.state.settings.uatBase);
   R.siteUrl = (it) => R.base() + R.pathOf(it);
   R.canonicalDefault = (it) => S.state.settings.prodBase + R.pathOf(it);
   R.slugIssues = (it) => {
     const out = [];
     const slug = it.slug || '';
-    if (it.type === 'page' && it.id === 'PG-0001') return out;
+    if (R.isHome(it)) return out;
     if (!slug) { out.push({ level: 'error', label: 'Web address is empty', detail: 'Add a slug, or it will be created from the title.' }); return out; }
     const segs = slug.split('/');
     if (it.type === 'article' && segs.length > 1) out.push({ level: 'error', label: 'Article addresses cannot contain “/”', detail: 'Articles always live under /blogs/.' });
@@ -469,7 +471,7 @@
     let handoff = { ok: true, skipped: true };
     if (!S.state.settings.simulateFailure && kindOf(it) === 'article' && C.website) {
       it.live = { v: it.v, at: now, by: actor, url: R.siteUrl(it) };
-      handoff = await C.website.push(`publish ${it.id} v${it.v}`);
+      handoff = await C.website.push(`publish “${U.truncate(R.titleOf(it), 60)}” (${it.id} v${it.v})`);
       it.live = prevLive;
     }
     if (S.state.settings.simulateFailure || !handoff.ok) {
@@ -477,7 +479,7 @@
       S.state.settings.simulateFailure = false;
       const err = simulated
         ? 'The website did not confirm the update within 30 seconds (HTTP 504 from the publish endpoint). The previous live version is still showing. Nothing was half-published.'
-        : `The website build could not be handed the update (${handoff.error}). The previous live version is still showing. Nothing was half-published.`;
+        : `The website could not be sent the update (${handoff.error}). The previous live version is still showing. Nothing was half-published.`;
       it.status = 'failed'; it.lastError = err;
       it.publishLog.unshift({ at: now, by: actor, v: it.v, result: 'failed', jobRef, message: err });
       S.state.jobs.unshift({ id: jobRef, kind: 'publish', targetId: it.id, status: 'failed', at: now, by: actor, error: err });
@@ -491,7 +493,11 @@
     it.live = { v: it.v, at: now, by: actor, url };
     it.status = 'published'; it.schedule = null; it.lastError = null;
     if (!it.approval) it.approval = { by: actor, at: now, v: it.v };
-    const sent = handoff.exportId ? `Sent to the website build · export ${handoff.exportId}${handoff.dispatch && handoff.dispatch.queued ? ' · rebuild requested' : ''}` : 'Live and confirmed by the website';
+    const w = handoff.website;
+    const sent = !handoff.exportId ? 'Live and confirmed by the website'
+      : !w || !w.configured ? `Saved for the website · export ${handoff.exportId} · no website repository connected`
+        : w.unchanged ? `The website repository already has this content · export ${handoff.exportId}`
+          : `Committed to the website repository (${String(w.commit || '').slice(0, 7)}) · UAT build started · export ${handoff.exportId}`;
     it.publishLog.unshift({ at: now, by: actor, v: it.v, result: 'success', jobRef, message: sent, exportId: handoff.exportId || null });
     S.state.jobs.unshift({ id: jobRef, kind: 'publish', targetId: it.id, status: 'success', at: now, by: actor });
     S.log(kindOf(it) === 'author' ? 'Published author profile' : 'Published', R.target(it), `${jobRef} · v${it.v}${url ? ' · ' + url : ''}`, actor);
@@ -501,7 +507,7 @@
     }
     onStep && onStep('done');
     S.save();
-    return { ok: true, url, at: now, jobRef, exportId: handoff.exportId || null, rebuild: !!(handoff.dispatch && handoff.dispatch.queued) };
+    return { ok: true, url, at: now, jobRef, exportId: handoff.exportId || null, website: w || null };
   };
 
   R.unpublish = (it, { rule = 'gone', target = '', by } = {}) => {
@@ -522,10 +528,10 @@
     it.retireRule = rule === 'redirect' ? `301 redirect to ${target}` : 'Shows “This page is no longer available” (HTTP 410)';
     S.log('Unpublished', R.target(it), `${it.retireRule}; removed from menus and sitemap`, actor);
     S.save();
-    if (it.type === 'article' && C.website) C.website.push(`unpublish ${it.id}`).then((r) => {
+    if (it.type === 'article' && C.website) C.website.push(`unpublish “${U.truncate(R.titleOf(it), 60)}” (${it.id})`).then((r) => {
       if (r.ok) { S.save(); return; }
-      S.log('Website hand-off failed', R.target(it), `Unpublish not yet sent to the website build: ${r.error}`, actor);
-      S.notify({ text: `The website build did not get the unpublish of “${U.truncate(R.titleOf(it), 50)}”. Send it again from Settings → Website.`, link: '#/settings', kind: 'err', roles: ['publisher', 'admin'] });
+      S.log('Website hand-off failed', R.target(it), `Unpublish not yet sent to the website: ${r.error}`, actor);
+      S.notify({ text: `The website did not get the unpublish of “${U.truncate(R.titleOf(it), 50)}”. Send it again from Settings → Website hand-off.`, link: '#/settings', kind: 'err', roles: ['publisher', 'admin'] });
       S.save();
     });
     return { ok: true };

@@ -1,9 +1,10 @@
-/* Shriram Credit Content Studio: sign-in and account creation (CMS-001)
-   Passwordless sign-in: a one-time code goes to the person's registered mobile number.
-   New accounts: details → confirm → verify mobile with a one-time code → dashboard.
-   New accounts start with view-only access until an administrator confirms the role
-   their team needs (CMS-002), and with UAT access only (CMS-003).
-   Prototype: no SMS is sent. The code is shown on screen instead. */
+/* Shriram Credit Content Studio: sign-in and requests to join (CMS-001)
+   Passwordless sign-in: a one-time code goes to the person's registered mobile number,
+   or to their work email when no mobile is registered.
+   Joining: details → confirm → verify mobile with a one-time code → request sent.
+   A request gives no access at all until the administrator approves it on Team & Access
+   and chooses the person's roles (CMS-002) and environments (CMS-003).
+   Prototype: no SMS or email is sent. The code is shown on screen instead. */
 (function (C) {
   'use strict';
   const U = C.util, S = C.store, R = C.rules, UI = C.ui;
@@ -40,16 +41,15 @@
   AU.validMobile = (m) => /^[6-9]\d{9}$/.test(m);
   AU.fmtMobile = (m) => (m ? `+91 ${m.slice(0, 5)} ${m.slice(5)}` : '');
   const maskMobile = (m) => `+91 ${m.slice(0, 2)}••• ••${m.slice(7)}`;
+  const maskEmail = (e) => { const [l, d] = String(e).split('@'); return `${l.slice(0, 2)}${'•'.repeat(Math.min(8, Math.max(3, l.length - 2)))}@${d}`; };
+  // where a code went: a masked mobile number, or a masked work email
+  const dest = (o) => (o.mobile ? maskMobile(o.mobile) : maskEmail(o.email));
   const validEmail = (e) => /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$/.test(e) && /\.[a-z]{2,}$/i.test(e);
   const validName = (n) => /^[\p{L}][\p{L} .'-]{1,59}$/u.test(n);
   const findByEmail = (e) => S.state.users.find((u) => (u.email || '').toLowerCase() === e.toLowerCase());
   const findByMobile = (m) => S.state.users.find((u) => u.mobile === m);
   const newCode = () => { const a = new Uint32Array(1); crypto.getRandomValues(a); return String(a[0] % 10 ** OTP_LEN).padStart(OTP_LEN, '0'); };
   const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-  const nextUserId = () => {
-    const max = S.state.users.reduce((m, u) => Math.max(m, +(String(u.id).match(/\d+$/) || [0])[0]), 0);
-    return 'USR-' + U.pad(max + 1, 2);
-  };
 
   /* ---- flow state (in memory only, never saved) ---- */
   let flow;
@@ -59,21 +59,33 @@
   AU.render = (view = 'signin') => { flow = fresh(view); draw(); };
 
   /* ---- layout ---- */
-  // The brand panel: a still, tilted mosaic of brand imagery and pattern tiles (no text, no motion).
-  const img = (f, shape) => `<div class="mtile ${shape}"><img src="assets/media/${f}.webp" alt="" decoding="async"></div>`;
-  const pat = (kind, shape) => `<div class="mtile ${shape} ${kind}"></div>`;
-  const WALL = [
-    [img('hero-doorstep-1200', 'tall'), pat('t-dots', 'sq'), img('mistakes-800', 'wide'), pat('t-ink', 'sq')],
-    [img('credit-score-800', 'wide'), pat('t-arch', 'sq'), img('footer-scene-sky-1440', 'tall'), pat('t-rings', 'sq')],
-    [img('lamf-hero-horizon-1260', 'tall'), pat('t-ink', 'sq'), img('documents-800', 'wide'), pat('t-lines', 'sq')],
-    [img('market-timing-800', 'wide'), pat('t-rings', 'sq'), img('debt-management-800', 'tall'), pat('t-dots', 'sq')],
-    [img('key-fact-statement-800', 'tall'), img('mutual-funds-800', 'wide'), pat('t-arch', 'sq'), img('las-800', 'sq')],
-  ];
-  const art = () => `<aside class="auth-art" aria-label="Shriram Credit Content Studio">
-        <div class="auth-wall" aria-hidden="true">${WALL.map((col) => `<div class="wall-col">${col.join('')}</div>`).join('')}</div>
-        <div class="auth-grid" aria-hidden="true"></div>
-        <div class="auth-pitch"><h2>Content Studio</h2></div>
-      </aside>`;
+  // The brand panel, "the proof": the Content Studio workflow set as an editor's proof sheet.
+  // One page moves down the ruled lines from draft to live, marked up by the role that handles
+  // each stage in the CMS (roles, not people, so it holds whoever is on the team); the ink gets
+  // heavier as it goes. Drawn in HTML and CSS, no images. It is one labelled picture to screen
+  // readers. The entrance plays once per visit.
+  const badge = (icon) => `<span class="rb">${UI.icon(icon)}</span>`;
+  const BLOCKS = ['hero', 'text', 'steps', 'faq', 'compare', 'table', 'cta', 'shield'];
+  const CURSOR = '<svg class="art-cursor" viewBox="0 0 20 22"><path d="M3 2.5v15.2l4.1-3.9 2.7 6.1 2.9-1.3-2.7-6h5.7z"/></svg>';
+  let artSeen = false;
+  const art = () => {
+    const intro = artSeen ? '' : ' intro';
+    artSeen = true;
+    return `<div class="auth-art${intro}" role="img" aria-label="Content Studio: every page goes from draft to review, approval and publishing">
+        <i class="crop tl"></i><i class="crop tr"></i><i class="crop bl"></i><i class="crop br"></i>
+        <div class="art-sheet">
+          <div class="art-slug"><b>¶ Content Studio</b><span>Proof 01<i></i>Draft to live</span></div>
+          <ol class="art-proof">
+            <li class="pl pl-draft"><span class="pl-n">01</span><span class="w">Draft<i class="who"><em>${badge('edit')}Writer · editing</em></i></span></li>
+            <li class="pl pl-review"><span class="pl-n">02</span><span class="w" data-w="Review">Review<svg class="loop" viewBox="0 0 200 100" preserveAspectRatio="none"><path pathLength="1" d="M170 15C124 1 44 3 15 28-4 46 8 83 68 92c62 9 124-3 128-35 3-26-28-44-78-46-20-1-36-1-46 1"/></svg></span>
+              <span class="note">${badge('eye')}<span><span class="by"><b>Reviewer</b> · Compliance</span><br>Add the standard disclaimer.</span></span></li>
+            <li class="pl pl-approve"><span class="pl-n">03</span><span class="w">Approve<span class="stamp"><b>${UI.icon('check')}Approved</b><small>Approver sign-off</small></span></span></li>
+            <li class="pl pl-publish"><span class="pl-n">04</span><span class="w">Publish<span class="live"><i></i>Live</span></span></li>
+            <li class="pl pl-next"><span class="pl-n">05</span><span class="blocks"><span class="add">${UI.icon('plus')}</span>${BLOCKS.map((b) => `<span class="${b === 'faq' ? 'on' : ''}">${UI.icon(b)}</span>`).join('')}${CURSOR}</span></li>
+          </ol>
+        </div>
+      </div>`;
+  };
   // Work-account buttons. The real build keeps the one company IT uses.
   const LOGO = {
     microsoft: '<svg viewBox="0 0 21 21" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>',
@@ -91,7 +103,7 @@
       </div>
     </div>`;
   }
-  const tabs = (on) => S.state.settings.allowSignup === false ? '' : `<div class="seg auth-tabs" role="tablist"><button type="button" role="tab" class="${on === 'signin' ? 'on' : ''}" data-go="signin" aria-selected="${on === 'signin'}">Sign in</button><button type="button" role="tab" class="${on === 'signup' ? 'on' : ''}" data-go="signup" aria-selected="${on === 'signup'}">Create account</button></div>`;
+  const tabs = (on) => S.state.settings.allowSignup === false ? '' : `<div class="seg auth-tabs" role="tablist"><button type="button" role="tab" class="${on === 'signin' ? 'on' : ''}" data-go="signin" aria-selected="${on === 'signin'}">Sign in</button><button type="button" role="tab" class="${on === 'signup' ? 'on' : ''}" data-go="signup" aria-selected="${on === 'signup'}">Request access</button></div>`;
   const steps = (n) => `<ol class="auth-steps" aria-label="Steps">${['Your details', 'Confirm', 'Verify mobile'].map((l, i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'on' : ''}"><span>${i + 1 < n ? UI.icon('check', 'xs') : i + 1}</span>${l}</li>`).join('')}</ol>`;
   const err = (k) => (flow.errors[k] ? `<div class="hint err" id="${k}-err">${flow.errors[k]}</div>` : '');
   const inv = (k) => (flow.errors[k] ? 'invalid' : '');
@@ -113,12 +125,13 @@
           <input class="input input-lg ${inv('ident')}" id="si-id" autocomplete="username" inputmode="email" placeholder="name@shriramcredit.in or 98765 43210" value="${esc(flow.ident)}" aria-describedby="ident-err">${err('ident')}</div>
         <button class="btn btn-primary btn-xl" type="submit" id="si-send">Send code</button>
       </form>
-      ${S.state.settings.allowSignup === false ? '<p class="auth-switch">Need access? Ask the CMS administrator to add you.</p>' : '<p class="auth-switch">New to the CMS? <button type="button" class="link" data-go="signup">Create an account</button></p>'}`,
+      ${S.state.settings.allowSignup === false ? '<p class="auth-switch">Need access? Ask the Content Studio administrator to add you.</p>' : '<p class="auth-switch">New to Content Studio? <button type="button" class="link" data-go="signup">Request access</button></p>'}`,
 
     signup: () => `
       ${tabs('signup')}
       ${steps(1)}
-      <h1>Create your account</h1>
+      <h1>Request access</h1>
+      <p class="auth-lead">The administrator approves every request and decides what you can do.</p>
       <form id="f-signup" novalidate>
         <div class="field"><label for="su-name">Full name</label><input class="input input-lg ${inv('name')}" id="su-name" autocomplete="name" value="${esc(flow.draft.name)}" placeholder="As it appears on your company ID" aria-describedby="name-err">${err('name')}</div>
         <div class="field"><label for="su-email">Work email</label><input class="input input-lg ${inv('email')}" id="su-email" type="email" autocomplete="email" value="${esc(flow.draft.email)}" placeholder="name@shriramcredit.in" aria-describedby="email-err">${err('email')}</div>
@@ -142,7 +155,7 @@
         <div><dt>Work email</dt><dd>${esc(d.email)}</dd></div>
         <div><dt>Mobile number</dt><dd>${esc(AU.fmtMobile(d.mobile))}</dd></div>
         <div><dt>Team</dt><dd>${esc(t.label)}</dd></div>
-        <div><dt>Access</dt><dd>${t.role === 'viewer' ? 'View only' : `View only until an administrator confirms <b>${esc(R.roleLabel(t.role))}</b>`}<span>UAT (test) environment. Production access is given separately.</span></dd></div>
+        <div><dt>Access</dt><dd>None until the administrator approves your request. Your team usually gets <b>${esc(R.roleLabel(t.role))}</b>.<span>The administrator chooses your roles, and whether you get the live (Production) environment as well as UAT (test).</span></dd></div>
       </dl>
       <label class="check auth-consent"><input type="checkbox" id="su-ok" ${flow.confirm ? 'checked' : ''}><span>These details are correct, and I’ll use the CMS in line with company policy.</span></label>
       ${err('confirm')}
@@ -155,21 +168,35 @@
       ${back(o.purpose === 'signup' ? 'confirm' : 'signin', o.purpose === 'signup' ? 'Back' : 'Use a different email or number')}
       ${o.purpose === 'signup' ? steps(3) : ''}
       <h1>${o.purpose === 'signup' ? 'Verify your mobile number' : 'Enter your code'}</h1>
-      <p class="auth-lead">We sent a ${OTP_LEN}-digit code to <b>${esc(maskMobile(o.mobile))}</b>. It expires in <span id="otp-exp">${mmss(o.exp - Date.now())}</span>.</p>
+      <p class="auth-lead">We sent a ${OTP_LEN}-digit code to <b>${esc(dest(o))}</b>. It expires in <span id="otp-exp">${mmss(o.exp - Date.now())}</span>.</p>
       <form id="f-otp" novalidate>
         <div class="otp" role="group" aria-label="${OTP_LEN}-digit code">${Array.from({ length: OTP_LEN }, (_, i) => `<input class="otp-box" inputmode="numeric" pattern="[0-9]*" ${i === 0 ? 'autocomplete="one-time-code"' : 'autocomplete="off"'} aria-label="Digit ${i + 1}" data-i="${i}">`).join('')}</div>
         <div class="hint err" id="otp-err" role="alert">${flow.errors.otp || ''}</div>
-        <button class="btn btn-primary btn-xl" type="submit" id="otp-verify">${o.purpose === 'signup' ? 'Verify and create account' : 'Verify and sign in'}</button>
+        <button class="btn btn-primary btn-xl" type="submit" id="otp-verify">${o.purpose === 'signup' ? 'Verify and send request' : 'Verify and sign in'}</button>
       </form>
       <p class="auth-switch">Didn’t get it? <button type="button" class="link" id="otp-resend" disabled>Resend in <span id="otp-wait">${mmss(o.resendAt - Date.now())}</span></button></p>
-      <div class="auth-demo">${UI.icon('info', 'sm')}<div><b>Prototype:</b> no SMS is sent. Your code is <span class="code" id="otp-demo">${o.code.slice(0, 3)} ${o.code.slice(3)}</span></div></div>`;
+      <div class="auth-demo">${UI.icon('info', 'sm')}<div><b>Prototype:</b> no ${o.mobile ? 'SMS' : 'email'} is sent. Your code is <span class="code" id="otp-demo">${o.code.slice(0, 3)} ${o.code.slice(3)}</span></div></div>`;
     },
 
     sso: () => `
       ${back('signin')}
       <h1>Choose an account</h1>
-      <p class="auth-lead">Prototype: ${PROVIDERS[flow.provider] || 'Company'} sign-in is simulated. Pick a demo user to see what each role can do.</p>
-      <div class="login-users">${S.state.users.filter((u) => u.active).map((u) => `<button type="button" class="login-user" data-u="${u.id}">${UI.avatar(u)}<div><div class="t1">${esc(u.name)}</div><div class="t2">${u.roles.map(R.roleLabel).join(' · ')}</div></div><span class="grow"></span>${UI.icon('chevR', 'sm')}</button>`).join('')}</div>`,
+      <p class="auth-lead">Prototype: ${PROVIDERS[flow.provider] || 'Company'} sign-in is simulated. Choose your account.</p>
+      <div class="login-users">${S.state.users.filter((u) => u.active && !u.pending).map((u) => `<button type="button" class="login-user" data-u="${u.id}">${UI.avatar(u)}<div><div class="t1">${esc(u.name)}</div><div class="t2">${u.roles.map(R.roleLabel).join(' · ')}</div></div><span class="grow"></span>${UI.icon('chevR', 'sm')}</button>`).join('')}</div>`,
+
+    requested: () => {
+      const d = flow.sent, t = AU.team(d.team), owner = S.owner();
+      return `
+      <h1>Request sent</h1>
+      <p class="auth-lead">Your mobile number is verified. ${owner ? `<b>${esc(owner.name)}</b>, the administrator,` : 'The administrator'} will review your request and choose what you can do. You can sign in once it’s approved.</p>
+      <dl class="auth-review">
+        <div><dt>Full name</dt><dd>${esc(d.name)}</dd></div>
+        <div><dt>Work email</dt><dd>${esc(d.email)}</dd></div>
+        <div><dt>Team</dt><dd>${esc(t ? t.label : '')}</dd></div>
+        <div><dt>Status</dt><dd>Waiting for approval</dd></div>
+      </dl>
+      <button class="btn btn-primary btn-xl" type="button" data-go="signin">Back to sign in</button>`;
+    },
 
     ssoWait: () => `
       <h1>Confirm it’s you</h1>
@@ -180,7 +207,7 @@
   function draw() {
     if (timer) { clearInterval(timer); timer = null; }
     if (flow.view === 'signup' && S.state.settings.allowSignup === false) flow.view = 'signin';
-    document.title = { signin: 'Sign in', signup: 'Create account', confirm: 'Check your details', otp: 'Enter code', sso: 'Choose an account', ssoWait: 'Confirm it’s you' }[flow.view] + ' · Content Studio CMS';
+    document.title = { signin: 'Sign in', signup: 'Request access', confirm: 'Check your details', otp: 'Enter code', sso: 'Choose an account', ssoWait: 'Confirm it’s you', requested: 'Request sent' }[flow.view] + ' · Content Studio CMS';
     const root = document.getElementById('root');
     root.innerHTML = shell(screens[flow.view]());
     bind(root);
@@ -207,8 +234,9 @@
   }
 
   /* ---- one-time code ---- */
-  function sendCode(purpose, mobile, userId) {
-    flow.otp = { purpose, mobile, userId, code: newCode(), exp: Date.now() + OTP_TTL, resendAt: Date.now() + RESEND_AFTER, tries: 0 };
+  // to: { mobile } for an SMS, or { email } when the account has no mobile number
+  function sendCode(purpose, to, userId) {
+    flow.otp = { purpose, mobile: to.mobile || '', email: to.email || '', userId, code: newCode(), exp: Date.now() + OTP_TTL, resendAt: Date.now() + RESEND_AFTER, tries: 0 };
     flow.errors = {};
     flow.view = 'otp';
     draw();
@@ -230,7 +258,7 @@
     if (code !== o.code) {
       o.tries++;
       const left = MAX_TRIES - o.tries;
-      if (!left) S.log('Sign-in code locked', { kind: 'user', id: o.userId || '', title: maskMobile(o.mobile) }, `${MAX_TRIES} wrong attempts`, o.userId || 'system');
+      if (!left) S.log('Sign-in code locked', { kind: 'user', id: o.userId || '', title: dest(o) }, `${MAX_TRIES} wrong attempts`, o.userId || 'system');
       boxes.forEach((b) => { b.value = ''; });
       boxes[0].focus();
       return fail(left ? `That code isn’t right. ${U.plural(left, 'try', 'tries')} left.` : 'Too many wrong attempts. Send a new code.');
@@ -254,25 +282,30 @@
   }
   function finishSignin(id) {
     const u = S.state.users.find((x) => x.id === id);
-    if (!u || !u.active) { AU.render('signin'); return; }
-    signIn(u, 'Mobile one-time code');
+    if (!u || !u.active || u.pending) { AU.render('signin'); return; }
+    signIn(u, flow.otp.mobile ? 'Mobile one-time code' : 'Email one-time code');
   }
   function finishSignup() {
     const d = flow.draft, t = AU.team(d.team);
     // re-check in case another account took these details while the code was open
     const clash = checkDraft();
     if (clash.email || clash.mobile) { flow.errors = clash; flow.view = 'signup'; draw(); return; }
+    // No access at all until the administrator approves the request (Team & Access).
     const u = {
-      id: nextUserId(), name: d.name, email: d.email, mobile: d.mobile, team: d.team,
-      roles: ['viewer'], requestedRole: t.role === 'viewer' ? null : t.role,
+      id: S.nextUserId(), name: d.name, email: d.email, mobile: d.mobile, team: d.team,
+      roles: [], requestedRole: t.role, pending: true,
       access: { uat: true, prod: false }, active: true,
       createdAt: U.now(), mobileVerifiedAt: U.now(), source: 'self',
     };
     S.state.users.push(u);
-    S.log('Created account', { kind: 'user', id: u.id, title: u.name }, `${t.label}; mobile ${maskMobile(u.mobile)} verified${u.requestedRole ? `; requested ${R.roleLabel(u.requestedRole)}` : ''}`, u.id);
-    if (u.requestedRole) S.notify({ text: `${u.name} (${t.label}) created an account and needs ${R.roleLabel(u.requestedRole)} access`, link: '#/users', kind: 'info', roles: ['admin'] });
-    signIn(u, 'New account · mobile one-time code');
-    UI.toast(`Welcome, ${u.name.split(' ')[0]}. Your account is ready.`, 'ok', 4000);
+    S.log('Asked to join', { kind: 'user', id: u.id, title: u.name }, `${t.label}; mobile ${maskMobile(u.mobile)} verified; team usually gets ${R.roleLabel(t.role)}`, u.id);
+    S.notify({ text: `${u.name} (${t.label}) asked to join Content Studio`, link: '#/access', kind: 'info', roles: ['admin'] });
+    S.save();
+    flow.errors = {};
+    flow.sent = { ...d };
+    flow.draft = fresh('signup').draft;
+    flow.view = 'requested';
+    draw();
   }
 
   /* ---- events ---- */
@@ -291,11 +324,11 @@
         if (!id) msg = 'Enter your work email or mobile number.';
         else if (id.includes('@')) { if (!validEmail(id)) msg = 'Enter a valid email address.'; else u = findByEmail(id); }
         else { const m = AU.normMobile(id); if (!AU.validMobile(m)) msg = 'Enter a valid email address or 10-digit mobile number.'; else u = findByMobile(m); }
-        if (!msg && !u) msg = `We couldn’t find an account with these details.${S.state.settings.allowSignup === false ? ' Ask the CMS administrator for access.' : ' <button type="button" class="link" data-go="signup">Create an account</button>'}`;
-        if (!msg && !u.active) msg = 'This account is disabled. Ask the CMS administrator to turn it back on.';
-        if (!msg && !u.mobile) msg = 'This account has no mobile number yet. Continue with your work account, or ask the administrator to add one.';
+        if (!msg && !u) msg = `We couldn’t find an account with these details.${S.state.settings.allowSignup === false ? ' Ask the Content Studio administrator for access.' : ' <button type="button" class="link" data-go="signup">Request access</button>'}`;
+        if (!msg && u.pending) msg = 'Your request to join is waiting for the administrator. You can sign in once it’s approved.';
+        if (!msg && !u.active) msg = 'This account is disabled. Ask the Content Studio administrator to turn it back on.';
         if (msg) { flow.errors = { ident: msg }; draw(); root.querySelector('#si-id').focus(); return; }
-        sendCode('signin', u.mobile, u.id);
+        sendCode('signin', u.mobile ? { mobile: u.mobile } : { email: u.email }, u.id);
       });
       root.querySelectorAll('[data-provider]').forEach((b) => { b.onclick = () => { flow.provider = b.dataset.provider; go('sso'); }; });
     }
@@ -334,7 +367,7 @@
         if (!ok.checked) { flow.errors = { confirm: 'Tick the box to confirm your details.' }; draw(); return; }
         const clash = checkDraft();
         if (Object.keys(clash).length) { flow.errors = clash; flow.view = 'signup'; draw(); return; }
-        sendCode('signup', flow.draft.mobile, null);
+        sendCode('signup', { mobile: flow.draft.mobile }, null);
       };
     }
 
@@ -374,7 +407,7 @@
         Object.assign(o, { code: newCode(), exp: Date.now() + OTP_TTL, resendAt: Date.now() + RESEND_AFTER, tries: 0 });
         flow.errors = {};
         draw();
-        UI.toast(`New code sent to ${maskMobile(o.mobile)}`, 'info');
+        UI.toast(`New code sent to ${dest(o)}`, 'info');
       };
       const tick = () => {
         const exp = root.querySelector('#otp-exp'), wait = root.querySelector('#otp-wait');
@@ -392,7 +425,7 @@
     if (flow.view === 'ssoWait') {
       setTimeout(() => {
         const u = S.state.users.find((x) => x.id === flow.ssoUser);
-        if (u) signIn(u, `${PROVIDERS[flow.provider] || 'Company'} work account + verification`);
+        if (u && u.active && !u.pending) signIn(u, `${PROVIDERS[flow.provider] || 'Company'} work account + verification`);
       }, 1100);
     }
   }
