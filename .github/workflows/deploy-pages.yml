@@ -38,13 +38,17 @@ jobs:
           done
           exit $status
 
-      # Publish only what the page loads: index.html and assets/.
-      # server.js, db/ and the README stay in the repo but off the site.
+      # The studio now runs on its own server (see deploy/). This address only says where it
+      # moved; the old browser-only copy stays at old/, so whatever a browser kept from it can
+      # still be downloaded as a backup. server.js, db/ and the README stay off the site.
       - name: Prepare site
+        env:
+          STUDIO_URL: https://52.66.153.252/
         run: |
-          mkdir _site
-          cp index.html _site/
-          cp -r assets _site/
+          mkdir -p _site/old
+          cp index.html _site/old/
+          cp -r assets _site/old/
+          sed "s#{STUDIO_URL}#${STUDIO_URL}#g" deploy/pages-moved.html > _site/index.html
 
       - uses: actions/configure-pages@v6
 
