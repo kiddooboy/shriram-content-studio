@@ -141,7 +141,10 @@
       if (kindOf(it) !== 'author') add('schedule', 'Schedule…', '', 'scheduled');
     }
     if (st === 'scheduled' && R.can(permFor(it, 'publish'))) { add('publish', 'Publish Now', 'primary', 'published'); add('unschedule', 'Cancel Schedule', '', 'approved'); }
-    if (it.live && R.can(permFor(it, 'unpublish'))) add('unpublish', kindOf(it) === 'author' ? 'Hide Profile' : 'Unpublish…', 'danger', 'unpublished');
+    if (it.live && R.can(permFor(it, 'unpublish'))) {
+      const kept = C.products && C.products.isProtected(it);
+      add('unpublish', kindOf(it) === 'author' ? 'Hide Profile' : 'Unpublish…', 'danger', 'unpublished', kept ? { disabled: true, why: 'The website’s menus link to this page, so it stays live. Edit and publish an update instead.' } : {});
+    }
     return out;
   };
 
@@ -199,9 +202,16 @@
     if (!slug) { out.push({ level: 'error', label: 'Web address is empty', detail: 'Add a slug, or it will be created from the title.' }); return out; }
     const segs = slug.split('/');
     if (it.type === 'article' && segs.length > 1) out.push({ level: 'error', label: 'Article addresses cannot contain “/”', detail: 'Articles always live under /blogs/.' });
+    if (it.type === 'product' && segs.length > 1) out.push({ level: 'error', label: 'Product page addresses cannot contain “/”', detail: 'Product pages live at the top of the website, like /loan-against-mutual-fund.' });
     if (segs.some((s) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s))) out.push({ level: 'error', label: 'Web address format is invalid', detail: 'Use lowercase letters, numbers and single hyphens only.' });
     if (slug.length > 80) out.push({ level: 'warn', label: 'Web address is long', detail: `${slug.length} characters; keep it under 80.` });
-    if (it.type === 'page' && R.RESERVED.includes(segs[0])) out.push({ level: 'error', label: `“${segs[0]}” is a reserved address`, detail: 'It is used by the website or the CMS.' });
+    if ((it.type === 'page' || it.type === 'product') && R.RESERVED.includes(segs[0])) out.push({ level: 'error', label: `“${segs[0]}” is a reserved address`, detail: 'It is used by the website or the CMS.' });
+    if (it.type === 'product' && C.products) {
+      const PR = C.products;
+      if (PR.RESERVED.includes('/' + slug)) out.push({ level: 'error', label: 'Another page of the website has this address', detail: `/${slug} is one of the website’s own pages.` });
+      const liveSlug = it.live ? (R.versionSnap(it, it.live.v) || {}).slug : null;
+      if (PR.isProtected(it) && liveSlug && liveSlug !== slug) out.push({ level: 'error', label: 'This page’s address is fixed', detail: `The website’s menus link to /${liveSlug}, so it cannot move.` });
+    }
     const path = R.pathOf(it);
     const clash = S.state.content.find((c) => c.id !== it.id && R.pathOf(c) === path && c.status !== 'rejected');
     if (clash) out.push({ level: 'error', label: 'Web address already in use', detail: `${path} belongs to “${U.truncate(clash.title, 50)}” (${clash.id}).` });
@@ -226,6 +236,7 @@
   R.itemText = (it) => {
     const parts = [it.title, it.summary, it.body, (it.seo || {}).title, (it.seo || {}).description];
     (it.blocks || []).forEach((b) => parts.push(JSON.stringify(b.data || {})));
+    if (it.page) parts.push(JSON.stringify(it.page)); // a product page's own text
     return parts.join(' \n ');
   };
   R.variableUsage = (key) => S.state.content.filter((c) => R.varTokens(R.itemText(c)).includes(key));
@@ -234,6 +245,7 @@
   /* Links in content (CMS-045)                                           */
   /* ------------------------------------------------------------------ */
   R.linksOf = (it) => {
+    if (it.type === 'product' && C.products) return C.products.links(it);
     const out = [];
     const doc = new DOMParser().parseFromString('<body>' + (it.body || '') + '</body>', 'text/html');
     doc.querySelectorAll('a').forEach((a) => out.push({ url: a.getAttribute('href') || '', text: a.textContent, where: 'Body text' }));
@@ -272,7 +284,7 @@
   /* ------------------------------------------------------------------ */
   /* Pre-publish checks                                                   */
   /* ------------------------------------------------------------------ */
-  R.checks = (it) => (kindOf(it) === 'author' ? R.checksAuthor(it) : R.checksContent(it));
+  R.checks = (it) => (kindOf(it) === 'author' ? R.checksAuthor(it) : it.type === 'product' && C.products ? C.products.checks(it) : R.checksContent(it));
 
   R.checksAuthor = (a) => {
     const out = [];
@@ -399,7 +411,7 @@
     const fields = snapA.fullName !== undefined ? ['fullName', 'title', 'bio', 'credentials', 'links'] : S.state.settings.materialFields;
     return fields.filter((f) => JSON.stringify(U.get(snapA, f) ?? null) !== JSON.stringify(U.get(snapB, f) ?? null));
   };
-  R.FIELD_LABELS = { title: 'title', slug: 'web address', summary: 'summary', body: 'body text', blocks: 'page blocks', authorId: 'author', imageId: 'main image', category: 'category', 'seo.canonical': 'canonical URL', 'seo.index': 'index setting', 'seo.title': 'SEO title', 'seo.description': 'meta description', fullName: 'name', bio: 'bio', credentials: 'credentials', links: 'links' };
+  R.FIELD_LABELS = { title: 'title', slug: 'web address', summary: 'summary', body: 'body text', blocks: 'page blocks', page: 'page content', authorId: 'author', imageId: 'main image', category: 'category', 'seo.canonical': 'canonical URL', 'seo.index': 'index setting', 'seo.title': 'SEO title', 'seo.description': 'meta description', fullName: 'name', bio: 'bio', credentials: 'credentials', links: 'links' };
 
   /* Save the working copy. Handles versions and approval rules. */
   R.saveItem = (it, { auto = false, note = '' } = {}) => {
@@ -469,7 +481,7 @@
     it.publishLog = it.publishLog || [];
     const prevLive = it.live;
     let handoff = { ok: true, skipped: true };
-    if (!S.state.settings.simulateFailure && kindOf(it) === 'article' && C.website) {
+    if (!S.state.settings.simulateFailure && ['article', 'product'].includes(kindOf(it)) && C.website) {
       it.live = { v: it.v, at: now, by: actor, url: R.siteUrl(it) };
       handoff = await C.website.push(`publish “${U.truncate(R.titleOf(it), 60)}” (${it.id} v${it.v})`);
       it.live = prevLive;
@@ -513,6 +525,7 @@
   R.unpublish = (it, { rule = 'gone', target = '', by } = {}) => {
     const actor = by || (S.me() && S.me().id);
     if (!it.live) return { ok: false, error: 'This item is not live.' };
+    if (C.products && C.products.isProtected(it)) return { ok: false, error: 'The website’s menus link to this page, so it cannot be taken off the website from Content Studio.' };
     const path = kindOf(it) === 'author' ? null : R.pathOf(it, (R.versionSnap(it, it.live.v) || it).slug);
     if (rule === 'redirect' && path) {
       const to = String(target || '').trim();
@@ -528,7 +541,7 @@
     it.retireRule = rule === 'redirect' ? `301 redirect to ${target}` : 'Shows “This page is no longer available” (HTTP 410)';
     S.log('Unpublished', R.target(it), `${it.retireRule}; removed from menus and sitemap`, actor);
     S.save();
-    if (it.type === 'article' && C.website) C.website.push(`unpublish “${U.truncate(R.titleOf(it), 60)}” (${it.id})`).then((r) => {
+    if (['article', 'product'].includes(it.type) && C.website) C.website.push(`unpublish “${U.truncate(R.titleOf(it), 60)}” (${it.id})`).then((r) => {
       if (r.ok) { S.save(); return; }
       S.log('Website hand-off failed', R.target(it), `Unpublish not yet sent to the website: ${r.error}`, actor);
       S.notify({ text: `The website did not get the unpublish of “${U.truncate(R.titleOf(it), 50)}”. Send it again from Settings → Website hand-off.`, link: '#/settings', kind: 'err', roles: ['publisher', 'admin'] });
@@ -685,10 +698,18 @@
       comments: [], publishLog: [], versions: [], v: 0, approval: null, live: null, schedule: null, lastError: null, submittedBy: null, batchRef: null, externalKey: null,
     };
     if (type === 'page') it.blocks = (R.TEMPLATES[template] || R.TEMPLATES.product).blocks.map((b) => R.newBlock(b, template));
+    if (type === 'product' && C.products) {
+      // a new product page: the website's product template, starting from a short page
+      it.template = C.products.TEMPLATE;
+      it.category = 'CAT-06';
+      it.disclaimers = [];
+      it.seo.schema = 'FinancialProduct';
+      it.page = C.products.starter(C.products.uniqueKey('product'));
+    }
     return it;
   };
   R.insertNew = (it) => {
-    it.id = it.type === 'article' ? S.next('article', 'ART-') : S.next('page', 'PG-');
+    it.id = it.type === 'article' ? S.next('article', 'ART-') : it.type === 'product' ? S.next('product', 'PRD-') : S.next('page', 'PG-');
     S.state.content.unshift(it);
     return it;
   };

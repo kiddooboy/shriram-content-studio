@@ -1,11 +1,12 @@
-/* Article & page editor: WordPress classic-editor layout, Apple styling.
-   Left: title, address, text editor or page blocks, summary, SEO, related links, comments, versions.
-   Right: Publish box, checks, category, author, main image, structured data, disclosures. */
+/* Article, page and product page editor: WordPress classic-editor layout, Apple styling.
+   Left: title, address, text editor, page blocks or the product page builder (views/product-builder.js),
+   summary, SEO, related links, comments, versions.
+   Right: Publish box, checks, category, author, main image, page details, structured data, disclosures. */
 (function (C) {
   'use strict';
   const U = C.util, S = C.store, R = C.rules, UI = C.ui, Z = C.sanitize;
   C.views = C.views || {};
-  const FIELDS = ['title', 'slug', 'category', 'summary', 'body', 'blocks', 'template', 'authorId', 'imageId', 'imageAlt', 'imageDecorative', 'related', 'seo', 'disclaimers', 'listing'];
+  const FIELDS = ['title', 'slug', 'category', 'summary', 'body', 'blocks', 'template', 'authorId', 'imageId', 'imageAlt', 'imageDecorative', 'related', 'seo', 'disclaimers', 'listing', 'page'];
   const esc = U.esc;
 
   /* ------------------------------------------------------------------ */
@@ -201,6 +202,10 @@
     let slugAuto = !item.slug && params.id === 'new';
     let editingSlug = false;
     let rte = null;
+    let pb = null; // the product page builder
+    const PR = C.products;
+    const isProduct = type === 'product';
+    const fixedAddress = isProduct && PR && PR.isProtected(item);
     const openBlocks = new Set();
     const locked = ['review', 'scheduled'].includes(item.status);
     const canContent = R.can('content.edit') && !locked;
@@ -209,7 +214,7 @@
     const canRobots = R.can('content.robots') && !locked;
     const readOnly = !canContent && !canSeo;
     const dis = (flag) => (flag ? '' : 'disabled');
-    const one = type === 'article' ? 'Article' : 'Page';
+    const one = { article: 'Article', product: 'Product Page' }[type] || 'Page';
     const st = S.state.settings;
 
     /* ---------- markup ---------- */
@@ -217,7 +222,7 @@
       const isHome = R.isHome(item);
       const base = st.prodBase + (type === 'article' ? '/blogs/' : '/');
       if (editingSlug) return `<span>Address:</span><span class="url">${esc(base)}</span><input class="input" id="slug-in" value="${esc(d.slug)}" aria-label="Web address"><button class="btn btn-sm" id="slug-ok">OK</button><button class="btn btn-sm btn-plain" id="slug-cancel">Cancel</button>`;
-      return `<span>Address:</span><span class="url">${esc(base)}<b>${esc(d.slug || (isHome ? '' : '…'))}</b></span>${!isHome && canContent ? '<button class="btn btn-sm btn-ghost" id="slug-edit">Edit</button>' : ''}${item.live && R.pathOf(d) !== R.pathOf(item, (R.versionSnap(item, item.live.v) || {}).slug) ? `<span class="chip t-orange">${UI.icon('alert', 'xs')}Live address changes: a redirect will be needed</span>` : ''}`;
+      return `<span>Address:</span><span class="url">${esc(base)}<b>${esc(d.slug || (isHome ? '' : '…'))}</b></span>${fixedAddress ? `<span class="chip" title="The website’s menus link to this page, so its address stays and it stays live">${UI.icon('lock', 'xs')}Fixed: in the website’s menus</span>` : !isHome && canContent ? '<button class="btn btn-sm btn-ghost" id="slug-edit">Edit</button>' : ''}${item.live && R.pathOf(d) !== R.pathOf(item, (R.versionSnap(item, item.live.v) || {}).slug) ? `<span class="chip t-orange">${UI.icon('alert', 'xs')}Live address changes: a redirect will be needed</span>` : ''}`;
     };
 
     const bannersHtml = () => {
@@ -235,7 +240,15 @@
       return b.map(([k, i, t]) => `<div class="banner ${k}">${UI.icon(i)}<div>${t}</div></div>`).join('');
     };
 
-    const seoBody = () => `
+    const seoBody = () => (isProduct ? `
+      <div class="snippet" id="snip"></div>
+      <div class="field"><label for="f-seo-t">SEO title <span class="req">*</span><span class="grow"></span><span class="counter" id="c-title"></span></label>
+        <input class="input" id="f-seo-t" data-f="seo.title" value="${esc(d.seo.title)}" placeholder="Shown in search results and browser tabs" ${dis(canSeo)}><div class="meter" id="m-title"><i></i></div></div>
+      <div class="field"><label for="f-seo-d">Meta description <span class="req">*</span><span class="grow"></span><span class="counter" id="c-desc"></span></label>
+        <textarea class="textarea" id="f-seo-d" data-f="seo.description" style="min-height:70px" placeholder="A short description search engines may show under the title" ${dis(canSeo)}>${esc(d.seo.description)}</textarea><div class="meter" id="m-desc"><i></i></div>
+        <div class="hint">The website needs both. Guidance: title ${st.seoTitleMin}–${st.seoTitleMax} characters, description ${st.metaMin}–${st.metaMax}. Variables such as {{rate_from}} work here and in the page’s text.</div></div>
+      <div class="hint" style="margin-bottom:6px">${UI.icon('info', 'xs')} The page’s H1 is the hero heading. Its canonical address is its own web address, and its structured data comes from the page (Page details).</div>
+      <div class="switch-row"><div><div class="t">Show in search results (index)</div><div class="d">Off adds noindex and leaves the page out of the XML sitemap.${canRobots ? '' : ' Only SEO managers can change this.'}</div></div>${UI.toggle('data-f="seo.index"', d.seo.index !== false, !canRobots)}</div>` : `
       <div class="snippet" id="snip"></div>
       <div class="field"><label for="f-seo-t">SEO title <span class="grow"></span><span class="counter" id="c-title"></span></label>
         <input class="input" id="f-seo-t" data-f="seo.title" value="${esc(d.seo.title)}" placeholder="${esc(d.title || 'Shown in search results and browser tabs')}" ${dis(canSeo)}><div class="meter" id="m-title"><i></i></div></div>
@@ -248,7 +261,7 @@
       </div>
       ${type === 'article' ? `<div class="field"><label for="f-crumb">Breadcrumb label</label><input class="input" id="f-crumb" data-f="seo.crumb" value="${esc(d.seo.crumb || '')}" placeholder="${esc(d.title || 'Same as the title')}" ${dis(canSeo)}><div class="hint">What the website’s breadcrumb trail calls this article. Leave empty to use the title.</div></div>` : ''}
       <div class="switch-row"><div><div class="t">Show in search results (index)</div><div class="d">Off adds noindex and removes the page from the XML sitemap.${canRobots ? '' : ' Only SEO managers can change this.'}</div></div>${UI.toggle('data-f="seo.index"', d.seo.index !== false, !canRobots)}</div>
-      <div class="switch-row"><div><div class="t">Let search engines follow links (follow)</div><div class="d">Off adds nofollow to the page.</div></div>${UI.toggle('data-f="seo.follow"', d.seo.follow !== false, !canRobots)}</div>`;
+      <div class="switch-row"><div><div class="t">Let search engines follow links (follow)</div><div class="d">Off adds nofollow to the page.</div></div>${UI.toggle('data-f="seo.follow"', d.seo.follow !== false, !canRobots)}</div>`);
 
     const relatedBody = () => `<div class="list-field" id="rel-list">${(d.related || []).map((l, j) => `<div class="list-row" style="--cols:2"><input class="input" data-rel="${j}" data-k="label" value="${esc(l.label)}" placeholder="Label" ${dis(canContent)}><input class="input" data-rel="${j}" data-k="url" value="${esc(l.url)}" placeholder="/page or https://…" ${dis(canContent)}><button class="icon-btn sm" data-rel-del="${j}" ${dis(canContent)} aria-label="Remove link">${UI.icon('x', 'sm')}</button></div>`).join('') || '<div class="small muted">No related links yet.</div>'}</div>
       ${canContent ? `<button class="btn btn-sm btn-ghost" id="rel-add" style="margin-top:10px">${UI.icon('plus', 'sm')}Add related link</button>` : ''}`;
@@ -266,7 +279,7 @@
       if (!vs.length) return '<div class="box-body small muted">Versions are kept each time you save.</div>';
       return `<div class="vlist">${vs.slice(0, 12).map((v) => `<div class="vrow"><span class="vnum">v${v.v}</span><div class="grow" style="min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v.note || 'Saved')}</div><div class="small muted">${esc(S.userName(v.by))} · ${U.fmtDateTime(v.at)}</div></div>
         ${item.live && item.live.v === v.v ? '<span class="chip t-live">Live</span>' : ''}${item.approval && item.approval.v === v.v ? '<span class="chip t-green">Approved</span>' : ''}${v.v === item.v ? '<span class="chip">Current</span>' : ''}
-        <button class="btn btn-sm btn-ghost" data-vprev="${v.v}">Preview</button>${canContent && v.v !== item.v ? `<button class="btn btn-sm btn-ghost" data-vrest="${v.v}">Restore</button>` : ''}</div>`).join('')}${vs.length > 12 ? `<div class="vrow small muted">${vs.length - 12} older versions kept</div>` : ''}</div>`;
+        ${isProduct && v.v !== item.v ? `<button class="btn btn-sm btn-ghost" data-vcmp="${v.v}">Compare</button>` : ''}<button class="btn btn-sm btn-ghost" data-vprev="${v.v}">Preview</button>${canContent && v.v !== item.v ? `<button class="btn btn-sm btn-ghost" data-vrest="${v.v}">Restore</button>` : ''}</div>`).join('')}${vs.length > 12 ? `<div class="vrow small muted">${vs.length - 12} older versions kept</div>` : ''}</div>`;
     };
 
     const recordBody = () => {
@@ -307,11 +320,38 @@
         <div class="hint" style="margin-top:10px">${R.can('disclaimer.remove') ? 'As an administrator you can remove disclaimers; this is logged.' : 'Text is approved by Compliance. Only administrators can remove it.'}</div>`;
     };
 
+    const productDetails = () => {
+      const pg = d.page || {};
+      const cats = S.state.categories.filter((c) => c.for === 'page');
+      return `<dl class="kv">
+          <dt>${UI.icon('product', 'sm')}Kind</dt><dd>${esc(PR ? PR.kindOf(pg) : 'Product page')}</dd>
+          <dt>${UI.icon('layout', 'sm')}Template</dt><dd>The website’s product template</dd>
+          <dt>${UI.icon('key', 'sm')}Page key</dt><dd><code>${esc(pg.slug || '')}</code></dd>
+          <dt>${UI.icon('list', 'sm')}Sections</dt><dd>${(pg.sections || []).length}${pg.apply && !pg.noClose ? ' and the closing band' : ''}</dd>
+          <dt>${UI.icon('sitemap', 'sm')}In menus</dt><dd>${fixedAddress ? 'Yes: its address is fixed and it stays live' : 'No: link to it from other pages'}</dd>
+        </dl>
+        <div class="field" style="margin:12px 0 0"><label for="f-sec">Section</label><select class="select" id="f-sec" data-f="category" ${dis(canContent)}><option value="">Choose a section…</option>${cats.map((c) => `<option value="${c.id}" ${d.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>`;
+    };
+    const productSchema = () => {
+      const pg = d.page || {};
+      const faqs = []; if (PR) PR.eachBlock(pg, (b) => { if (b.type === 'faq') faqs.push(...(b.items || []).slice(0, 6)); });
+      return `<div class="small" style="display:grid;gap:6px">
+        <div>${UI.icon(pg.loan ? 'check' : 'x', 'xs')} <b>FinancialProduct and LoanOrCredit</b>: ${pg.loan ? `“${esc(pg.loan.product)}”, secured by ${esc(pg.loan.collateral)}` : 'off (no product details in Page settings)'}</div>
+        <div>${UI.icon(faqs.length ? 'check' : 'x', 'xs')} <b>FAQPage</b>: ${faqs.length ? U.plural(faqs.length, 'question') : 'no FAQ block'}</div>
+        <div>${UI.icon('check', 'xs')} <b>BreadcrumbList</b>: from the breadcrumb trail</div></div>
+        <div class="hint" style="margin-top:8px">Filled in by the website from the page itself. Change it in Page settings.</div>`;
+    };
+
     const sideHtml = () => {
       const cats = S.state.categories.filter((c) => c.for === type);
       const sideBoxes = [];
       sideBoxes.push('<div id="pub"></div>');
       sideBoxes.push(UI.box({ title: 'Checks', icon: 'shield', id: 'chk', body: '<div id="chk-body"></div>' }));
+      if (isProduct) {
+        sideBoxes.push(UI.box({ title: 'Page details', icon: 'product', id: 'pd-box', body: `<div id="pd-body">${productDetails()}</div>` }));
+        sideBoxes.push(UI.box({ title: 'Structured data', icon: 'code', cls: 'collapsed', body: `<div id="pd-schema">${productSchema()}</div>` }));
+        return sideBoxes.join('');
+      }
       if (type === 'article') {
         sideBoxes.push(UI.box({ title: 'Category', icon: 'tag', body: `<select class="select" data-f="category" ${dis(canContent)} aria-label="Category"><option value="">Choose a category…</option>${cats.map((c) => `<option value="${c.id}" ${d.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><a class="small" href="#/categories" style="display:inline-block;margin-top:8px">Manage categories</a>` }));
         sideBoxes.push(UI.box({ title: 'Author profile', icon: 'person', body: `<select class="select" data-f="authorId" ${dis(canContent)} aria-label="Author profile"><option value="">Choose an approved author…</option>${S.state.authors.map((a) => `<option value="${a.id}" ${a.live ? '' : 'disabled'} ${d.authorId === a.id ? 'selected' : ''}>${esc(a.fullName)}${a.live ? '' : ' (not approved)'}</option>`).join('')}</select><div id="author-card">${authorCard()}</div>` }));
@@ -330,22 +370,23 @@
       el.innerHTML = `<div class="ed-root">
         <div class="page-head">
           <div>
-            <div class="crumbs"><a href="#/content/${type}">${type === 'article' ? 'Articles' : 'Pages'}</a> ${UI.icon('chevR', 'xs')} ${item.id ? 'Edit' : 'Add New'}</div>
+            <div class="crumbs"><a href="#/content/${type}">${{ article: 'Articles', product: 'Product Pages' }[type] || 'Pages'}</a> ${UI.icon('chevR', 'xs')} ${item.id ? 'Edit' : 'Add New'}</div>
             <h1>${item.id ? `Edit ${one}` : `Add New ${one}`} <span id="h-status">${UI.status(item.status, 'lg')}</span>${item.id ? `<span class="id-tag">${item.id}</span>` : ''}</h1>
           </div>
           <div class="head-actions">
-            ${R.can('content.create') ? `<a class="btn" href="${type === 'page' ? '#/templates' : '#/edit/article/new'}">${UI.icon('plus', 'sm')}Add New</a>` : ''}
+            ${R.can('content.create') ? `<a class="btn" href="${type === 'page' ? '#/templates' : `#/edit/${type}/new`}">${UI.icon('plus', 'sm')}Add New</a>` : ''}
             <button class="icon-btn" id="ed-more" title="More actions" aria-label="More actions">${UI.icon('more')}</button>
           </div>
         </div>
         <div id="banners">${bannersHtml()}</div>
         <div class="editor-grid">
           <div class="editor-main">
-            <textarea class="title-input" data-f="title" rows="1" placeholder="Add title" aria-label="Title" ${dis(canContent)}>${esc(d.title)}</textarea>
+            <textarea class="title-input" data-f="title" rows="1" placeholder="${isProduct ? 'Product name, for example Loan Against Bonds' : 'Add title'}" aria-label="${isProduct ? 'Page name' : 'Title'}" ${dis(canContent)}>${esc(d.title)}</textarea>
+            ${isProduct ? '<div class="hint" style="margin:-4px 0 8px">The page’s name: breadcrumbs and search engines use it. The heading visitors see is the hero heading below.</div>' : ''}
             <div class="permalink" id="permalink">${permalinkHtml()}</div>
-            ${type === 'article' ? '<div id="rte-host"></div>' : `<div class="blocks" id="blocks"></div>`}
+            ${type === 'article' ? '<div id="rte-host"></div>' : isProduct ? '<div id="pb-host"></div>' : `<div class="blocks" id="blocks"></div>`}
             <div class="main-boxes">
-              ${UI.box({ title: type === 'article' ? 'Summary' : 'Page summary', icon: 'text', body: `<textarea class="textarea" data-f="summary" placeholder="${type === 'article' ? 'One or two sentences shown on listing cards and used as a fallback description.' : 'Internal summary of what this page is for.'}" style="min-height:70px" ${dis(canContent)}>${esc(d.summary)}</textarea><div class="hint" id="sum-count"></div>` })}
+              ${isProduct ? '' : UI.box({ title: type === 'article' ? 'Summary' : 'Page summary', icon: 'text', body: `<textarea class="textarea" data-f="summary" placeholder="${type === 'article' ? 'One or two sentences shown on listing cards and used as a fallback description.' : 'Internal summary of what this page is for.'}" style="min-height:70px" ${dis(canContent)}>${esc(d.summary)}</textarea><div class="hint" id="sum-count"></div>` })}
               ${UI.box({ title: 'Search appearance (SEO)', icon: 'globe', id: 'seo-box', body: seoBody() })}
               ${type === 'article' ? UI.box({ title: 'Related content', icon: 'link', body: `<div id="rel-body">${relatedBody()}</div>` }) : ''}
               ${UI.box({ title: `Review & comments <span class="role-chip">${(item.comments || []).length}</span>`, icon: 'seal', id: 'cmt-box', body: `<div id="cmt-body">${commentsBody()}</div>` })}
@@ -358,6 +399,9 @@
 
       if (type === 'article') {
         rte = buildRte(el.querySelector('#rte-host'), { html: d.body, full: true, disabled: !canContent, onChange: (h) => { d.body = h; changed('body'); } });
+      } else if (isProduct) {
+        if (!d.page && PR) d.page = PR.starter(PR.uniqueKey('product'));
+        pb = C.views.productBuilder(el.querySelector('#pb-host'), { d, item, can: canContent, onChange: () => changed('page') });
       } else renderBlocks();
       renderPub(); renderChecks(); renderSnippet(); renderSchema(); updSave();
       bind();
@@ -420,8 +464,13 @@
       const sum = R.checkSummary(list);
       const head = el.querySelector('#chk .box-head h3');
       if (head) head.innerHTML = `${UI.icon('shield', 'sm')}Checks ${sum.errors ? `<span class="chip t-red">${sum.errors} to fix</span>` : '<span class="chip t-green">Ready</span>'}${sum.warns ? `<span class="chip t-orange">${sum.warns}</span>` : ''}`;
-      host.innerHTML = `<div class="checks">${list.map((c) => `<div class="check-item ${c.level}"><span class="ci">${UI.icon(c.level === 'ok' ? 'check' : c.level === 'warn' ? 'alert' : 'x')}</span><div><div>${esc(c.label)}</div>${c.detail ? `<div class="cd">${esc(c.detail)}</div>` : ''}</div></div>`).join('')}</div>
+      host.innerHTML = `<div class="checks">${list.map((c, i) => `<div class="check-item ${c.level}"><span class="ci">${UI.icon(c.level === 'ok' ? 'check' : c.level === 'warn' ? 'alert' : 'x')}</span><div><div>${esc(c.label)}</div>${c.detail ? `<div class="cd">${esc(c.detail)}</div>` : ''}${pb && c.path ? `<button class="btn btn-plain btn-sm" data-chk-go="${i}">Show me</button>` : ''}</div></div>`).join('')}</div>
         <div class="hint" style="margin-top:8px">Red items block review and publishing. Orange items are advice.</div>`;
+      host.querySelectorAll('[data-chk-go]').forEach((b) => { b.onclick = () => pb.reveal(list[+b.dataset.chkGo].path.join('.'), { focus: true }); });
+      const pd = el.querySelector('#pd-body');
+      if (pd) pd.innerHTML = productDetails();
+      const ps = el.querySelector('#pd-schema');
+      if (ps) ps.innerHTML = productSchema();
       const disc = el.querySelector('#disc-body');
       if (disc) disc.innerHTML = disclosuresBody();
     }
@@ -674,6 +723,8 @@
         if (p) { const v = +p.dataset.vprev; const snap = R.versionSnap(item, v); C.preview.open({ ...item, ...U.clone(snap), v }, { label: `Version v${v}` }); }
         const r = e.target.closest('[data-vrest]');
         if (r) restore(+r.dataset.vrest);
+        const cmp = e.target.closest('[data-vcmp]');
+        if (cmp) compare(+cmp.dataset.vcmp);
       });
 
       el.querySelector('#ed-more').onclick = (e) => UI.menu(e.currentTarget, [
@@ -788,10 +839,33 @@
       while (S.state.content.some((c) => c.type === type && c.slug === slug)) slug = `${item.slug}-copy-${n++}`;
       copy.slug = slug;
       copy.seo = { ...copy.seo, canonical: '' };
+      if (isProduct && PR) {
+        const key = PR.uniqueKey(`${(item.page || {}).slug || 'product'}-copy`);
+        copy.page = PR.rekey(U.clone(item.page), key);
+        copy.protected = false;
+      }
       R.insertNew(copy);
       R.saveItem(copy, { note: `Duplicated from ${item.id}` });
       UI.toast('Duplicate created as a new draft', 'ok');
       C.app.go(`#/edit/${type}/${copy.id}`);
+    }
+
+    /* What changed between a version and the draft, part by part (product pages) */
+    function compare(v) {
+      if (!PR) return;
+      const a = R.versionSnap(item, v);
+      if (!a) return;
+      const list = PR.diffItems(a, d);
+      const tag = { changed: ['t-blue', 'Changed'], added: ['t-green', 'Added'], removed: ['t-red', 'Removed'], moved: ['t-orange', 'Moved'] };
+      const cut = (x) => esc(U.truncate(R.renderVars(String(x || '')), 400));
+      UI.modal({
+        title: `Compare v${v} with ${dirty ? 'your unsaved changes' : `v${item.v}`}`, width: 860,
+        body: list.length ? `<p class="muted small" style="margin-top:0">${U.plural(list.length, 'change')}, in page order.${item.live && item.live.v === v ? ` v${v} is the version live on the website.` : ''}</p>
+          <div class="diff-list">${list.map((x) => `<div class="diff-row"><span class="chip ${tag[x.kind][0]}">${tag[x.kind][1]}</span><div class="grow" style="min-width:0"><div class="diff-where">${esc(x.where)}</div>
+            ${x.kind === 'moved' ? `<div class="small muted">${esc(x.before)} → ${esc(x.after)}</div>` : `${x.before ? `<div class="diff-old">${cut(x.before)}</div>` : ''}${x.after ? `<div class="diff-new">${cut(x.after)}</div>` : ''}`}</div></div>`).join('')}</div>`
+          : `<p class="muted">No differences: v${v} and ${dirty ? 'your changes' : `v${item.v}`} are the same.</p>`,
+        actions: [{ label: 'Close', kind: 'primary' }],
+      });
     }
 
     async function restore(v) {

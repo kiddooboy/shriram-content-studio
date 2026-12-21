@@ -4,7 +4,8 @@
    seconds (see "Shared studio" below). Opened any other way (a file, a plain static host), it is
    a single-browser prototype: content in localStorage and uploaded files in IndexedDB.
    Every read/write goes through this module.
-   Nothing here is made up: the studio starts with the website's live blog and fills up as people work. */
+   Nothing here is made up: the studio starts with the website's live blog and product pages and fills up
+   as people work. */
 (function (C) {
   'use strict';
   const U = C.util;
@@ -141,14 +142,14 @@
       currentUserId: null,
       mfaVerified: false,
       theme: 'light',
-      counters: { article: 0, page: 0, author: 0, media: 0, redirect: 0, job: 0, bulk: 0, log: 0, comment: 0, category: CATEGORIES.length, user: 0 },
+      counters: { article: 0, page: 0, product: 0, author: 0, media: 0, redirect: 0, job: 0, bulk: 0, log: 0, comment: 0, category: CATEGORIES.length, user: 0 },
       settings: {
         prodBase: 'https://www.shriramcredit.in',
         uatBase: 'https://uat1.shriramcredit.in',
         timezone: 'Asia/Kolkata',
         allowSelfApproval: false,
         allowSignup: true,
-        materialFields: ['title', 'slug', 'summary', 'body', 'blocks', 'authorId', 'imageId', 'category', 'seo.canonical', 'seo.index'],
+        materialFields: ['title', 'slug', 'summary', 'body', 'blocks', 'authorId', 'imageId', 'category', 'seo.canonical', 'seo.index', 'page'],
         seoTitleMin: 30, seoTitleMax: 60, metaMin: 70, metaMax: 160,
         uploadTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'],
         maxImageMB: 5, maxDocMB: 10,
@@ -173,7 +174,25 @@
     };
     const n = C.website ? C.website.importBlog(st, { at }) : 0;
     if (n) sysLog(st, 'Imported the website’s blog', `${n} live articles`, `Word for word from ${st.websiteImport.exportId}, with their images`, 'article');
+    ensureProducts(st, at);
     return settleAccess(st);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Product pages (2026-12-21): the website's live product pages, once   */
+  /* ------------------------------------------------------------------ */
+  /* Every studio, new or already in use, takes over the website's product pages word for
+     word the first time it opens with this version (core/products.js). Each is live as
+     version 1, made by the system; nothing anyone has done is touched. */
+  function ensureProducts(st, at = U.now()) {
+    const PR = C.products;
+    st.counters.product = st.counters.product || 0;
+    const mf = st.settings.materialFields || [];
+    if (!mf.includes('page')) st.settings.materialFields = mf.concat('page');
+    if (!PR || st.productsImport) return 0;
+    const n = PR.importProducts(st, { at, skip: (c) => (c.versions || []).some((v) => v.by !== 'system') });
+    if (n) sysLog(st, 'Imported the website’s product pages', `${n} live product pages`, `Word for word from ${st.productsImport.exportId}: ${st.content.filter((c) => c.type === 'product').map((c) => '/' + c.slug).join(', ')}`, 'product');
+    return n;
   }
 
   /* ------------------------------------------------------------------ */
@@ -268,6 +287,7 @@
       title: it.title, slug: it.slug, category: it.category, summary: it.summary, body: it.body, blocks: it.blocks, template: it.template,
       authorId: it.authorId, imageId: it.imageId, imageAlt: it.imageAlt, imageDecorative: it.imageDecorative, related: it.related, seo: it.seo, disclaimers: it.disclaimers,
       listing: it.listing,
+      page: it.page, // product pages: the page in the website's product model
     });
   }
   function authorSnap(a) {
@@ -289,6 +309,7 @@
     } catch (e) { S.state = seed(); }
     settleAccess(S.state);
     clearSample(S.state); // older saved data: the made-up sample goes, once
+    ensureProducts(S.state); // older saved data: the website's product pages arrive, once
     if (S.state.settings && S.state.settings.allowSignup === undefined) S.state.settings.allowSignup = true;
     S.state.activity.forEach((e) => Object.freeze(e));
     await IDB.open();
@@ -328,6 +349,7 @@
       delete S.state.exportedAt;
       S.state.activity.forEach((e) => Object.freeze(e));
       clearSample(S.state);
+      ensureProducts(S.state); // a backup from before 2026-12-21 still has the product pages
       S.save();
       return;
     }
@@ -335,6 +357,7 @@
     S.state.activity.forEach((e) => Object.freeze(e));
     settleAccess(S.state);
     clearSample(S.state); // a backup from before 2026-12-19 brings no sample back
+    ensureProducts(S.state); // a backup from before 2026-12-21 still has the product pages
     S.save();
   };
 
@@ -479,6 +502,9 @@
       S.state.users = st.users || [];
       S.state.formerUsers = st.formerUsers || [];
     }
+    // a studio started before product pages: the administrator's next visit takes them over, once
+    // (an administrator, because only an administrator may change the settings that come with them)
+    if ((LIVE.user.roles || []).includes('admin') && S.state.settings && !S.state.productsImport) ensureProducts(S.state);
     if (S.state.settings.allowSignup === undefined) S.state.settings.allowSignup = true;
     S.state.activity.sort(byAtDesc);
     S.state.activity.forEach((e) => Object.freeze(e));

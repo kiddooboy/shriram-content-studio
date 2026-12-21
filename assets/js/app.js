@@ -7,8 +7,8 @@
 
   const ROUTES = [
     [/^\/dashboard$/, 'dashboard', []],
-    [/^\/content\/(article|page)$/, 'list', ['type']],
-    [/^\/edit\/(article|page)\/([A-Za-z0-9-]+)$/, 'editor', ['type', 'id']],
+    [/^\/content\/(article|page|product)$/, 'list', ['type']],
+    [/^\/edit\/(article|page|product)\/([A-Za-z0-9-]+)$/, 'editor', ['type', 'id']],
     [/^\/categories$/, 'categories', []],
     [/^\/templates$/, 'templates', []],
     [/^\/media$/, 'media', []],
@@ -27,6 +27,7 @@
     { id: 'dashboard', label: 'Dashboard', icon: 'grid', href: '#/dashboard', match: /^\/dashboard/ },
     { sep: 'Content' },
     { id: 'articles', label: 'Articles', icon: 'doc', href: '#/content/article', match: /^\/(content\/article|edit\/article|categories)/, sub: [['All Articles', '#/content/article'], ['Add New', '#/edit/article/new', 'content.create'], ['Categories', '#/categories']] },
+    { id: 'products', label: 'Product Pages', icon: 'product', href: '#/content/product', match: /^\/(content\/product|edit\/product)/, sub: [['All Product Pages', '#/content/product'], ['Add New', '#/edit/product/new', 'content.create']] },
     { id: 'pages', label: 'Pages', icon: 'pages', href: '#/content/page', match: /^\/(content\/page|edit\/page|templates)/, sub: [['All Pages', '#/content/page'], ['Add New', '#/edit/page/new', 'content.create'], ['Templates & Blocks', '#/templates']] },
     { id: 'media', label: 'Media', icon: 'photo', href: '#/media', match: /^\/media/, sub: [['Library', '#/media'], ['Add New', '#/media?upload=1', 'media.upload']] },
     { id: 'authors', label: 'Authors', icon: 'person', href: '#/authors', match: /^\/authors/, sub: [['All Authors', '#/authors'], ['Add New', '#/authors/new', 'authors.edit']] },
@@ -101,6 +102,7 @@
     ], { width: 250 });
     $('new-btn').onclick = (e) => UI.menu(e.currentTarget, [
       { label: 'Article', icon: 'doc', disabled: !R.can('content.create'), onClick: () => A.go('#/edit/article/new') },
+      { label: 'Product page', icon: 'product', disabled: !R.can('content.create'), onClick: () => A.go('#/edit/product/new') },
       { label: 'Page from template', icon: 'pages', disabled: !R.can('content.create'), onClick: () => C.views.pickTemplate() },
       { label: 'Author profile', icon: 'person', disabled: !R.can('authors.edit'), onClick: () => A.go('#/authors/new') },
       { divider: true },
@@ -205,6 +207,7 @@
     A.current = { ...found, query };
     A.guard = null;
     window.onbeforeunload = null;
+    if (C.views.productBuilder) C.views.productBuilder.closeAll(); // a product page's live preview stays with its editor
     try {
       C.views[found.name](el, { params: found.params, query });
     } catch (err) {
@@ -248,7 +251,7 @@
   /* ------------------------------------------------------------------ */
   function openPalette() {
     const cmds = [
-      ['Go to Dashboard', '#/dashboard', 'grid'], ['All Articles', '#/content/article', 'doc'], ['All Pages', '#/content/page', 'pages'],
+      ['Go to Dashboard', '#/dashboard', 'grid'], ['All Articles', '#/content/article', 'doc'], ['Product Pages', '#/content/product', 'product'], ['All Pages', '#/content/page', 'pages'],
       ['Media Library', '#/media', 'photo'], ['Authors', '#/authors', 'person'], ['Reviews', '#/reviews', 'seal'], ['Bulk Upload', '#/bulk', 'tray'],
       ['Redirects', '#/seo/redirects', 'branch'], ['Variables', '#/seo/variables', 'braces'], ['XML Sitemap', '#/seo/sitemap', 'sitemap'],
       ['Activity Log', '#/activity', 'clock'], ['Team & Access', '#/access', 'people', 'users.manage'], ['Settings', '#/settings', 'sliders'],
@@ -257,7 +260,7 @@
     let sel = 0, results = [];
     const m = UI.modal({
       title: null, width: 640, className: 'palette',
-      body: `<div class="p-input">${UI.icon('search', 'lg')}<input id="p-q" placeholder="Search articles, pages, authors, media or commands" autocomplete="off" autofocus><kbd class="small muted">Esc</kbd></div><div class="p-list" id="p-list"></div>`,
+      body: `<div class="p-input">${UI.icon('search', 'lg')}<input id="p-q" placeholder="Search articles, product pages, pages, authors, media or commands" autocomplete="off" autofocus><kbd class="small muted">Esc</kbd></div><div class="p-list" id="p-list"></div>`,
       onOpen: (el, close) => {
         const q = el.querySelector('#p-q');
         const list = el.querySelector('#p-list');
@@ -266,7 +269,7 @@
           const match = (s) => String(s || '').toLowerCase().includes(t);
           results = [];
           const content = S.state.content.filter((c) => !t || match(c.title) || match(c.slug) || match(c.id)).slice(0, t ? 8 : 5)
-            .map((c) => ({ g: c.type === 'article' ? 'Articles' : 'Pages', label: c.title || '(no title)', sub: `${c.id} · ${R.statusLabel(c.status)} · ${R.pathOf(c)}`, href: `#/edit/${c.type}/${c.id}`, icon: c.type === 'article' ? 'doc' : 'pages' }));
+            .map((c) => ({ g: { article: 'Articles', product: 'Product Pages' }[c.type] || 'Pages', label: c.title || '(no title)', sub: `${c.id} · ${R.statusLabel(c.status)} · ${R.pathOf(c)}`, href: `#/edit/${c.type}/${c.id}`, icon: { article: 'doc', product: 'product' }[c.type] || 'pages' }));
           const authors = t ? S.state.authors.filter((a) => match(a.fullName) || match(a.id)).slice(0, 4).map((a) => ({ g: 'Authors', label: a.fullName, sub: `${a.id} · ${R.statusLabel(a.status)}`, href: `#/authors/${a.id}`, icon: 'person' })) : [];
           const media = t ? S.state.media.filter((x) => match(x.name) || match(x.id) || match(x.title)).slice(0, 4).map((x) => ({ g: 'Media', label: x.name, sub: x.id, href: `#/media?sel=${x.id}`, icon: 'photo' })) : [];
           const c2 = cmds.filter((c) => !t || match(c[0])).slice(0, t ? 6 : 6).map((c) => ({ g: 'Go to', label: c[0], sub: '', href: c[1], icon: c[2] }));

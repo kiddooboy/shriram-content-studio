@@ -1,8 +1,9 @@
 /* Shriram Credit CMS: the hand-off to the website (Shriram-Credit-Website repo)
    ---------------------------------------------------------------------------
-   The website is a static Astro site. It builds its blog from one file, the
+   The website is a static Astro site. It builds its blog and product pages from one file, the
    site export, that Content Studio produces: format "content-studio/site-export",
-   version 1, checked on the website by src/lib/content-studio.ts. This module:
+   version 2, checked on the website by src/lib/content-studio.ts. It holds the
+   blog and the product pages (core/products.js). This module:
    - converts an article's rich text to the website's blocks (p, h2, h3, ul, key points),
    - checks an article against what the website can show (CMS-010, CMS-017),
    - builds the export from what is live (never from drafts),
@@ -200,13 +201,17 @@
       notes.push(`Fewer than ${W.FEATURED} live articles are featured, so the homepage also shows ${fill.map((a) => `“${U().truncate(a.title, 40)}”`).join(' and ')}.`);
     }
     if (!articles.length) errors.push('No articles are live');
+    // the product pages: live versions only, checked against the website's rules (core/products.js)
+    const products = C.products ? C.products.buildExport() : { pages: [], errors: ['Product pages are not loaded in this studio'] };
+    errors.push(...products.errors);
     const now = new Date();
     const data = {
-      format: W.FORMAT, version: 1,
+      format: W.FORMAT, version: 2,
       exportId: `cs-${now.toISOString().replace(/\D/g, '').slice(0, 14)}-${U().rand(4).toLowerCase()}`,
       generatedAt: now.toISOString(),
       environment: S().state.env === 'prod' ? 'production' : 'uat',
       blog: { articles },
+      products: { pages: products.pages },
     };
     return { data, errors, notes };
   };

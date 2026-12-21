@@ -19,8 +19,8 @@
    Without SMTP and PUBLIC_URL on this computer, codes are shown on the sign-in screen instead
    (local testing only; never in production).
 
-   Website hand-off (core/website.js): when an article is published or
-   unpublished, the CMS page sends the site export here, and this server commits
+   Website hand-off (core/website.js): when an article or a product page is
+   published or unpublished, the CMS page sends the site export here, and this server commits
    it into the website's GitHub repository. That commit starts the website's own
    UAT build. Nothing calls into the CMS from outside.
      POST /api/website/export    from the CMS page only (same origin)
@@ -117,10 +117,10 @@ async function commitExport(x, reason) {
       sha = j.sha;
       let was = null;
       try { was = JSON.parse(Buffer.from(j.content || '', 'base64').toString('utf8')); } catch (e) { /* unreadable: replace it */ }
-      // Only the content matters: a new export id with the same articles is not a change.
-      if (was && JSON.stringify(was.blog) === JSON.stringify(x.blog)) return { ok: true, unchanged: true };
+      // Only the content matters: a new export id with the same articles and product pages is not a change.
+      if (was && JSON.stringify([was.blog, was.products]) === JSON.stringify([x.blog, x.products])) return { ok: true, unchanged: true };
     } else if (cur.status !== 404) return { ok: false, error: ghError(cur.status) };
-    const message = `Content Studio: ${oneLine(reason, 100) || 'update'}\n\nExport ${x.exportId}, ${x.blog.articles.length} live articles.`;
+    const message = `Content Studio: ${oneLine(reason, 100) || 'update'}\n\nExport ${x.exportId}, ${x.blog.articles.length} live articles, ${x.products.pages.length} product pages.`;
     const put = await gh(at, { method: 'PUT', body: JSON.stringify({ message, content: Buffer.from(fileText(x)).toString('base64'), branch: REPO.branch, ...(sha ? { sha } : {}) }) });
     if (put.status === 200 || put.status === 201) {
       const j = await put.json();
@@ -209,11 +209,11 @@ async function api(req, res, rel) {
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.message === 'too large' ? 413 : 400, { error: e.message === 'too large' ? 'The export is larger than 5 MB' : 'Not valid JSON' }); }
     const x = body && body.export;
-    if (!x || x.format !== 'content-studio/site-export' || x.version !== 1 || typeof x.exportId !== 'string' || !x.blog || !Array.isArray(x.blog.articles)) return json(res, 400, { error: 'Not a Content Studio site export' });
+    if (!x || x.format !== 'content-studio/site-export' || x.version !== 2 || typeof x.exportId !== 'string' || !x.blog || !Array.isArray(x.blog.articles) || !x.products || !Array.isArray(x.products.pages)) return json(res, 400, { error: 'Not a Content Studio site export' });
     const errors = Array.isArray(body.errors) ? body.errors.map(String).slice(0, 100) : [];
     const reason = oneLine(body.reason, 200);
     saveAtomic(EXPORT_FILE, JSON.stringify({ savedAt: new Date().toISOString(), reason, errors, notes: Array.isArray(body.notes) ? body.notes.map(String).slice(0, 20) : [], export: x }, null, 1));
-    console.log(`Website export ${x.exportId} saved (${x.blog.articles.length} articles${errors.length ? `, ${errors.length} problems` : ''}): ${reason.slice(0, 80)}`);
+    console.log(`Website export ${x.exportId} saved (${x.blog.articles.length} articles, ${x.products.pages.length} product pages${errors.length ? `, ${errors.length} problems` : ''}): ${reason.slice(0, 80)}`);
     // Content the website cannot show never reaches its repository.
     if (errors.length) return json(res, 422, { error: `the website cannot show this content yet (${errors.length === 1 ? '1 problem' : errors.length + ' problems'}; see Settings → Website hand-off)` });
     if (!REPO.configured) return json(res, 200, { ok: true, exportId: x.exportId, website: { configured: false } });

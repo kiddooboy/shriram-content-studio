@@ -13,8 +13,9 @@
       listState[key] = { status: query.get('status') || 'all', cat: '', author: '', owner: query.get('owner') || '', month: '', q: '', sort: 'updated', dir: 'desc', page: 1, sel: new Set() };
     }
     const st = listState[key];
-    const label = type === 'article' ? 'Articles' : 'Pages';
-    const one = type === 'article' ? 'Article' : 'Page';
+    const label = { article: 'Articles', product: 'Product Pages' }[type] || 'Pages';
+    const one = { article: 'Article', product: 'Product Page' }[type] || 'Page';
+    const PR = C.products;
     const items = S.content(type);
 
     const tabs = [['all', 'All'], ['draft', 'Draft'], ['review', 'In Review'], ['changes', 'Changes Requested'], ['approved', 'Approved'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['live', 'Live on site'], ['failed', 'Failed'], ['unpublished', 'Unpublished'], ['rejected', 'Rejected']];
@@ -41,14 +42,14 @@
       st.page = Math.min(st.page, pages);
       const slice = list.slice((st.page - 1) * per, st.page * per);
       const months = [...new Set(items.map((c) => (c.updatedAt || '').slice(0, 7)))].filter(Boolean).sort().reverse();
-      const cats = S.state.categories.filter((c) => c.for === type);
+      const cats = S.state.categories.filter((c) => c.for === (type === 'product' ? 'page' : type));
       const sortTh = (k, l, cls = '') => `<th class="sortable ${cls}" data-sort="${k}">${l}${st.sort === k ? `<span class="sort-ind">${st.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`;
       const allSel = slice.length && slice.every((c) => st.sel.has(c.id));
 
       el.innerHTML = `
         <div class="page-head">
           <div><h1>${label} ${R.can('content.create') ? `<button class="btn btn-sm btn-pill" id="l-add">${UI.icon('plus', 'sm')}Add New ${one}</button>` : ''}</h1>
-          <div class="sub">${type === 'article' ? 'Blog articles published under /blogs/. Each article uses an approved author profile.' : 'Website pages built from approved templates and blocks.'}</div></div>
+          <div class="sub">${type === 'article' ? 'Blog articles published under /blogs/. Each article uses an approved author profile.' : type === 'product' ? 'The website’s loan product and calculator pages. Each keeps its address and the website’s design; you edit its words, sections and blocks, and publishing updates the website.' : 'Website pages built from approved templates and blocks.'}</div></div>
           <div class="head-actions"><button class="btn" id="l-export">${UI.icon('download', 'sm')}Export CSV</button></div>
         </div>
         <div class="tabs">${tabs.map(([k, l]) => { const c = items.filter((x) => tabMatch(x, k)).length; return k === 'all' || c ? `<button class="tab ${st.status === k ? 'on' : ''}" data-tab="${k}">${l} <span class="n">${c}</span></button>` : ''; }).join('')}</div>
@@ -64,16 +65,16 @@
             <div class="search">${UI.icon('search', 'sm')}<input class="input" id="l-q" placeholder="Search ${label.toLowerCase()}" value="${U.esc(st.q)}"></div>
           </div>
           <div class="table-scroll"><table class="t">
-            <thead><tr><th class="cb"><input type="checkbox" id="l-all" ${allSel ? 'checked' : ''} aria-label="Select all"></th>${sortTh('title', 'Title')}${type === 'article' ? sortTh('author', 'Author') : '<th>Template</th>'}${sortTh('category', type === 'article' ? 'Category' : 'Section', 'hide-md')}${sortTh('status', 'Status')}<th class="hide-lg">Owner</th>${sortTh('updated', 'Updated')}</tr></thead>
+            <thead><tr><th class="cb"><input type="checkbox" id="l-all" ${allSel ? 'checked' : ''} aria-label="Select all"></th>${sortTh('title', 'Title')}${type === 'article' ? sortTh('author', 'Author') : type === 'product' ? '<th>Kind</th>' : '<th>Template</th>'}${sortTh('category', type === 'article' ? 'Category' : 'Section', 'hide-md')}${sortTh('status', 'Status')}<th class="hide-lg">Owner</th>${sortTh('updated', 'Updated')}</tr></thead>
             <tbody>${slice.length ? slice.map((c) => {
               const a = S.author(c.authorId);
               const chk = R.checkSummary(R.checks(c));
               return `<tr class="${st.sel.has(c.id) ? 'sel' : ''}">
                 <td class="cb"><input type="checkbox" data-sel="${c.id}" ${st.sel.has(c.id) ? 'checked' : ''} aria-label="Select ${U.esc(c.title)}"></td>
-                <td><a class="row-title" href="#/edit/${type}/${c.id}">${U.esc(c.title || '(no title)')}</a>${c.status === 'draft' && c.live ? ' <span class="chip t-orange" style="height:19px;font-size:11px">Update in progress</span>' : ''}
+                <td><a class="row-title" href="#/edit/${type}/${c.id}">${U.esc(c.title || '(no title)')}</a>${c.status === 'draft' && c.live ? ' <span class="chip t-orange" style="height:19px;font-size:11px">Update in progress</span>' : ''}${type === 'product' && PR && PR.isProtected(c) ? ` <span class="chip t-gray" style="height:19px;font-size:11px" title="The website’s menus link to this page, so its address is fixed and it stays live">${UI.icon('lock', 'xs')}In menus</span>` : ''}
                   <div class="row-sub mono">${c.id} · ${U.esc(R.pathOf(c))}${chk.errors ? ` · <span style="color:var(--red)">${U.plural(chk.errors, 'issue')}</span>` : ''}</div>
                   <div class="row-actions"><a href="#/edit/${type}/${c.id}">Edit</a><span class="sep">|</span><button data-prev="${c.id}">Preview</button>${c.live ? `<span class="sep">|</span><a href="${U.esc(R.siteUrl(c))}" target="_blank" rel="noopener">View live</a>` : ''}<span class="sep">|</span><button data-hist="${c.id}">History</button>${!c.live && !c.publishLog.some((p) => p.result === 'success') && R.can('content.delete') ? `<span class="sep">|</span><button class="danger" data-del="${c.id}">Delete</button>` : ''}</div></td>
-                <td class="c-author">${type === 'article' ? (a ? `<div class="row">${UI.avatar({ name: a.fullName })}<div><div class="small" style="font-weight:500">${U.esc(a.fullName)}</div>${a.live ? '' : '<div class="tiny" style="color:var(--orange)">Not approved</div>'}</div></div>` : '<span class="muted">—</span>') : `<span class="small">${U.esc((R.TEMPLATES[c.template] || {}).name || c.template)}</span>`}</td>
+                <td class="c-author">${type === 'article' ? (a ? `<div class="row">${UI.avatar({ name: a.fullName })}<div><div class="small" style="font-weight:500">${U.esc(a.fullName)}</div>${a.live ? '' : '<div class="tiny" style="color:var(--orange)">Not approved</div>'}</div></div>` : '<span class="muted">—</span>') : type === 'product' ? `<span class="small">${U.esc(PR ? PR.kindOf(c.page) : 'Product page')}</span><div class="tiny muted">${U.plural(((c.page || {}).sections || []).length, 'section')}</div>` : `<span class="small">${U.esc((R.TEMPLATES[c.template] || {}).name || c.template)}</span>`}</td>
                 <td class="small">${U.esc(S.categoryName(c.category))}</td>
                 <td>${UI.status(c.status)}${c.live ? `<div class="live-v">${UI.icon('check', 'xs')}Live · v${c.live.v}</div>` : ''}${c.schedule ? `<div class="tiny muted" style="margin-top:4px">${c.schedule.action === 'publish' ? 'Live' : 'Down'} ${U.fmtDateTime(c.schedule.at)}</div>` : ''}</td>
                 <td><div class="row">${UI.avatar(S.user(c.owner))}<span class="small">${U.esc(S.userName(c.owner).split(' ')[0])}</span></div></td>
@@ -87,7 +88,7 @@
 
       const $ = (s) => el.querySelector(s);
       const add = $('#l-add');
-      if (add) add.onclick = () => (type === 'page' ? C.views.pickTemplate() : C.app.go('#/edit/article/new'));
+      if (add) add.onclick = () => (type === 'page' ? C.views.pickTemplate() : C.app.go(`#/edit/${type}/new`));
       el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { st.status = b.dataset.tab; st.page = 1; st.sel.clear(); draw(); }; });
       el.querySelectorAll('[data-sort]').forEach((th) => { th.onclick = () => { if (st.sort === th.dataset.sort) st.dir = st.dir === 'asc' ? 'desc' : 'asc'; else { st.sort = th.dataset.sort; st.dir = th.dataset.sort === 'updated' ? 'desc' : 'asc'; } draw(); }; });
       [['#l-cat', 'cat'], ['#l-author', 'author'], ['#l-owner', 'owner'], ['#l-month', 'month']].forEach(([s, k]) => { const x = $(s); if (x) x.onchange = () => { st[k] = x.value; st.page = 1; draw(); }; });

@@ -333,6 +333,7 @@
     const W = C.website;
     const { data, errors, notes } = W.buildExport();
     const arts = data.blog.articles;
+    const prods = (data.products && data.products.pages) || [];
     const srv = await W.status();
     if (!host.isConnected) return;
     const canSend = R.can('content.publish');
@@ -342,6 +343,7 @@
     host.innerHTML = `
       <dl class="site-stat">
         <dt>Live articles</dt><dd>${arts.length} · featured on the homepage: ${arts.filter((a) => a.featured).map((a) => esc(U.truncate(a.title, 38))).join(', ') || 'none'}</dd>
+        <dt>Live product pages</dt><dd>${prods.length}${prods.length ? ': ' + prods.map((p) => `<code>${esc(p.path)}</code>`).join(', ') : ''}</dd>
         <dt>Website check</dt><dd>${errors.length ? `<b style="color:var(--red)">${U.plural(errors.length, 'problem')}</b>: the website build would stop` : 'Passes: the website can show everything that is live'}</dd>
         <dt>Last hand-off</dt><dd>${!served ? (W.served() ? 'Not available on this host: it serves the CMS pages only, without the hand-off server. Run <code>node server.js</code> for the hand-off, or download the export below.' : 'Not available while the CMS is opened as a file. Start it with <code>node server.js</code>, or download the export below.') : srv && srv.exportId ? `Export <code>${esc(srv.exportId)}</code> · ${esc(U.fmtDateTime(srv.savedAt))}` : 'Nothing sent yet: publish an article, or send it now'}</dd>
         <dt>Website repository</dt><dd>${!served ? '—' : repo && repo.configured ? `Each publish is committed to <code>${esc(repo.repo)}</code> (${esc(repo.branch)}), which starts the website’s UAT build${last ? `<br>Last: ${esc(U.fmtDateTime(last.at))} · ${last.ok ? (last.unchanged ? 'no change to the content, nothing committed' : `committed ${last.url ? `<a href="${esc(last.url)}" target="_blank" rel="noopener">${esc(String(last.commit).slice(0, 7))}</a>` : esc(String(last.commit).slice(0, 7))}`) : `<b style="color:var(--red)">not committed</b>: ${esc(last.error || '')}`}` : ''}` : 'Not connected: start the server with <code>WEBSITE_REPO</code> and <code>WEBSITE_TOKEN</code>. Until then, the website gets nothing; download the export instead.'}</dd>
@@ -484,7 +486,7 @@
       } catch (e) { UI.toast(e.message, 'err', 5000); }
     };
     if (el.querySelector('#b-reset')) el.querySelector('#b-reset').onclick = async () => {
-      const ok = await UI.confirm('Start over?', 'Everything made in this browser is deleted: articles, pages, author profiles, uploads, redirects, settings, people and the activity log. The studio goes back to the website’s eight live blog articles and the administrator account. Uploaded media files are deleted. You will be signed out.', { ok: 'Delete Everything and Start Over', danger: true });
+      const ok = await UI.confirm('Start over?', 'Everything made in this browser is deleted: articles, pages, author profiles, uploads, redirects, settings, people and the activity log. The studio goes back to the website’s eight live blog articles, its five product pages and the administrator account. Uploaded media files are deleted. You will be signed out.', { ok: 'Delete Everything and Start Over', danger: true });
       if (!ok) return;
       dirty = false;
       await S.reset();
