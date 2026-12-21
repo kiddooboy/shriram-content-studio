@@ -1,6 +1,12 @@
 # Caddy: serves Content Studio over HTTPS and renews the certificate by itself.
 # deploy/setup-server.sh puts the public host name in place of {SITE}, and for an IP address
 # the certificate settings in place of the {TLS} line.
+{
+	# Browsers send no server name for an IP address, and this machine only knows its
+	# private address, so say which certificate to use then.
+	default_sni {SITE}
+}
+
 {SITE} {
 	# {TLS}
 	encode zstd gzip
