@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One-time setup of a Content Studio server (Ubuntu). Run as root:
-#   sudo bash setup-server.sh <public host name>        e.g. 52-66-153-252.sslip.io or cms.shriramcredit.in
+#   sudo bash setup-server.sh <public host name>        e.g. cms.shriramcredit.in, or the server's IP address
+# (Names under sslip.io / nip.io are blocked by the office firewall as "Dynamic DNS".)
 # Installs Node.js (LTS, checksum-verified) and Caddy (HTTPS with automatic certificates),
 # creates the contentstudio user, its data folder and the systemd service.
 # Run it again to change the host name; it keeps the data and the settings file.
@@ -28,14 +29,20 @@ fi
 node --version
 
 # ---- Caddy: HTTPS with certificates it renews itself ----
-if ! command -v caddy >/dev/null; then
-  if ! apt-get install -y -q caddy; then
-    curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-    curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
-    apt-get update -q && apt-get install -y -q caddy
-  fi
+# From Caddy's own signed repository: Ubuntu's copy is too old for IP-address certificates.
+if [ ! -f /etc/apt/sources.list.d/caddy-stable.list ]; then
+  curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+  apt-get update -q
 fi
-sed "s/{SITE}/${SITE}/g" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
+apt-get install -y -q caddy
+caddy version
+# A bare IP address gets a short-lived Let's Encrypt certificate (renewed every few days by Caddy).
+TLS=''
+if [[ "$SITE" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  TLS='\ttls {\n\t\tissuer acme {\n\t\t\tprofile shortlived\n\t\t}\n\t}'   # awk -v expands \t and \n
+fi
+awk -v site="$SITE" -v tls="$TLS" '{ gsub(/\{SITE\}/, site) } /# \{TLS\}/ { if (tls != "") print tls; next } { print }' "$HERE/Caddyfile" > /etc/caddy/Caddyfile
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 systemctl enable caddy >/dev/null
 systemctl reload caddy || systemctl restart caddy
