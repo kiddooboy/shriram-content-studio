@@ -173,6 +173,7 @@
   async function signOut() {
     if (A.guard && !(await A.guard())) return;
     A.guard = null;
+    if (S.live && S.live.on) { await S.signOut(); renderLogin(1); return; } // the server records it
     S.log('Signed out', { kind: 'user', id: S.me().id, title: S.me().name });
     S.state.currentUserId = null;
     S.save();
@@ -309,6 +310,40 @@
   A.boot = boot;
   A.renderTop = () => { if (S.me() && document.getElementById('topbar')) { renderTop(); renderNav(); } };
   A.openPalette = openPalette;
+
+  /* ------------------------------------------------------------------ */
+  /* Shared studio: other people's changes arriving                       */
+  /* ------------------------------------------------------------------ */
+  const KIND_NAME = { content: 'item', authors: 'author profile', media: 'media file', redirects: 'redirect', variables: 'variable', categories: 'category', $: 'setting' };
+  S.onRemote((touched, clashes) => {
+    if (!S.live.user || !document.getElementById('topbar')) return;
+    const me = S.me();
+    // an administrator disabled or removed this account: it signs out here too
+    if (!me || !me.active || me.pending) {
+      S.signOut().then(() => { renderLogin(1); UI.toast('Your access to Content Studio has changed. Ask the administrator if you need it back.', 'info', 7000); });
+      return;
+    }
+    if (S.state.env === 'prod' && !me.access.prod) { S.state.env = 'uat'; S.save(); UI.toast('You no longer have Production access, so you’re in UAT', 'info', 5000); }
+    clashes.forEach((x) => {
+      const what = x.title ? `“${U.truncate(x.title, 40)}”` : `this ${KIND_NAME[x.c] || 'item'}`;
+      UI.toast(x.refused ? `You can’t change ${what}, so it’s back as it was.` : `${S.userName(x.by)} changed ${what} at the same moment. Their version is kept.`, 'warn', 7000);
+    });
+    const others = touched.filter((ch) => ch.by !== me.id);
+    const cur = A.current;
+    const forms = ['editor', 'authorEdit', 'settings'];
+    if (cur && forms.includes(cur.name)) {
+      // never redraw a form someone is filling in; say when what they have open changed
+      const open = cur.name === 'editor' ? ['content', cur.params.id] : cur.name === 'authorEdit' ? ['authors', cur.params.id] : ['$', 'settings'];
+      const ch = others.find((x) => x.c === open[0] && x.id === open[1]);
+      if (ch) UI.toast(`${S.userName(ch.by)} just saved changes to this ${cur.name === 'settings' ? 'page' : KIND_NAME[open[0]]}.`, 'info', 6000);
+      renderTop(); renderNav();
+      return;
+    }
+    const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#view') && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    const busy = typing || document.querySelector('#overlay-root > *') || document.querySelector('.popover[role="menu"]');
+    if (others.length && !busy) A.refresh();
+    else { renderTop(); renderNav(); }
+  });
 
   setInterval(async () => {
     if (!S.me()) return;

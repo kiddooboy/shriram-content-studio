@@ -733,8 +733,21 @@
 
     /* ---------- save (CMS-005, CMS-012, CMS-016, CMS-040) ---------- */
     function syncBody() { if (rte) d.body = rte.getHtml(); }
+    /* Shared studio: someone else saved this item while it was open here. Autosave waits; a
+       save asks first, so their work is never replaced without anyone noticing. */
+    let seenRev = item.id && S.revOf ? S.revOf('content', item.id).rev : 0;
+    function theyChanged(auto, opts) {
+      if (!S.live || !S.live.on || !item.id) return false;
+      const r = S.revOf('content', item.id);
+      if (r.rev <= seenRev || r.by === (S.me() || {}).id) { seenRev = Math.max(seenRev, r.rev); return false; }
+      if (auto) return true;
+      UI.confirm(`${esc(S.userName(r.by))} changed this while you were editing`, 'Saving now replaces their changes with yours. To keep theirs instead, leave without saving and open it again.', { ok: 'Save Mine Anyway', danger: true, cancel: 'Don’t Save' })
+        .then((ok) => { if (ok) { seenRev = r.rev; save(opts); } });
+      return true;
+    }
     function save({ auto = false, quiet = false } = {}) {
       if (readOnly) return false;
+      if (theyChanged(auto, { quiet })) return false;
       syncBody();
       if (!d.slug && d.title && !R.isHome(item)) d.slug = U.slugify(d.title);
       const before = item.status;

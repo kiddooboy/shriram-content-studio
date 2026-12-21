@@ -1,0 +1,18 @@
+# Caddy: serves Content Studio over HTTPS and renews the certificate by itself.
+# deploy/setup-server.sh puts the public host name in place of {SITE}.
+{SITE} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080 {
+		header_up X-Forwarded-For {remote_host}
+	}
+	header -Server
+	request_body {
+		max_size 60MB
+	}
+	log {
+		output file /var/log/caddy/content-studio.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}

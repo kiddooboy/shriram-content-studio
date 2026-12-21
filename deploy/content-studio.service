@@ -1,0 +1,46 @@
+# systemd service for the Shriram Credit Content Studio (installed by deploy/setup-server.sh).
+# The app listens on this machine only; Caddy (deploy/Caddyfile) serves it over HTTPS.
+# Settings and secrets (PUBLIC_URL, SMTP_USER, SMTP_PASS ...) are in /etc/content-studio/env.
+[Unit]
+Description=Shriram Credit Content Studio
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=contentstudio
+Group=contentstudio
+WorkingDirectory=/opt/content-studio/current
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8080
+Environment=TRUST_PROXY=1
+Environment=CMS_DATA_DIR=/var/lib/content-studio
+EnvironmentFile=/etc/content-studio/env
+ExecStart=/usr/local/bin/node server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+# The app may write only its data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/content-studio
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

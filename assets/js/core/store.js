@@ -1,6 +1,9 @@
 /* Shriram Credit CMS: data store
-   Prototype storage: content lives in the browser (localStorage) and uploaded files in IndexedDB.
-   Every read/write goes through this module so it can later be swapped for the real CMS API.
+   Served by the Content Studio server (server.js), the studio is shared: everything lives in the
+   server's database, every change is sent there, and everyone else's changes arrive every few
+   seconds (see "Shared studio" below). Opened any other way (a file, a plain static host), it is
+   a single-browser prototype: content in localStorage and uploaded files in IndexedDB.
+   Every read/write goes through this module.
    Nothing here is made up: the studio starts with the website's live blog and fills up as people work. */
 (function (C) {
   'use strict';
@@ -277,6 +280,8 @@
   /* Load / save                                                          */
   /* ------------------------------------------------------------------ */
   S.load = async () => {
+    const info = await probe();
+    if (info) return loadLive(info);
     try {
       const raw = localStorage.getItem(KEY);
       S.state = raw ? JSON.parse(raw) : seed();
@@ -295,12 +300,16 @@
     S.save();
   };
   S.save = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(S.state)); }
-    catch (e) { if (C.ui) C.ui.toast('Browser storage is full. Export a backup in Settings, then remove old media.', 'err'); }
+    if (LIVE.on) { savePrefs(); schedulePush(); }
+    else {
+      try { localStorage.setItem(KEY, JSON.stringify(S.state)); }
+      catch (e) { if (C.ui) C.ui.toast('Browser storage is full. Export a backup in Settings, then remove old media.', 'err'); }
+    }
     S.listeners.forEach((fn) => { try { fn(); } catch (err) { console.error(err); } });
   };
   S.onChange = (fn) => S.listeners.push(fn);
   S.reset = async () => {
+    if (LIVE.on) throw new Error('The shared studio can’t be started over from a browser.');
     localStorage.removeItem(KEY);
     await IDB.clear();
     Object.values(S.blobUrls).forEach((u) => URL.revokeObjectURL(u));
@@ -310,11 +319,385 @@
   };
   S.replace = (data) => {
     if (!data || data.schema !== 1 || !Array.isArray(data.content)) throw new Error('This is not a Shriram Credit CMS backup file.');
+    if (LIVE.on) {
+      // the shared studio keeps its own people; the backup's content, settings and log come in
+      const keep = {};
+      [...LOCAL_KEYS, ...SERVER_KEYS].forEach((k) => { keep[k] = S.state[k]; });
+      const log = new Map([...(data.activity || []), ...S.state.activity].map((e) => [e.id, e]));
+      S.state = { ...data, ...keep, activity: [...log.values()].sort(byAtDesc) };
+      delete S.state.exportedAt;
+      S.state.activity.forEach((e) => Object.freeze(e));
+      clearSample(S.state);
+      S.save();
+      return;
+    }
     S.state = data;
     S.state.activity.forEach((e) => Object.freeze(e));
     settleAccess(S.state);
     clearSample(S.state); // a backup from before 2026-12-19 brings no sample back
     S.save();
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Shared studio: the Content Studio server holds the data             */
+  /* ------------------------------------------------------------------ */
+  /* The studio's views keep working on S.state as before. After every S.save() this module
+     sends the server what changed (record by record: an article, a media file's details, a log
+     entry, the settings), and every few seconds asks for what other people changed. Each record
+     carries the server's revision: if someone else saved a record first, the server keeps
+     theirs and sends it back, and this browser shows it (nothing is silently overwritten).
+     People (users, formerUsers) only change through the server's own Team & Access actions. */
+  const LIVE = (S.live = { on: false, user: null, info: {}, rev: 0, epoch: '', offline: false });
+  const PREFS = 'sccl-cms-prefs-v1';
+  // kept by each browser for itself, never shared
+  const LOCAL_KEYS = ['env', 'currentUserId', 'mfaVerified', 'theme', 'showReq'];
+  // changed only by the server
+  const SERVER_KEYS = ['users', 'formerUsers', 'accessReset'];
+  // lists of records, and the field that names each record
+  const KEYED = {
+    categories: 'id', media: 'id', authors: 'id', content: 'id', redirects: 'id', variables: 'key',
+    activity: 'id', jobs: 'id', uploads: 'id', notifications: 'id', users: 'id', formerUsers: 'id',
+    exceptions: (e) => e.id || [e.at, e.by, e.from, e.to].join('|'),
+  };
+  // lists the studio keeps newest first
+  const NEWEST_FIRST = new Set(['content', 'media', 'redirects', 'activity', 'notifications', 'jobs', 'uploads']);
+  const byAtDesc = (a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
+  const keyOf = (c, el) => { const k = KEYED[c]; const v = el == null ? null : typeof k === 'function' ? k(el) : el[k]; return v == null || v === '' ? null : String(v); };
+  const sk = (c, id) => c + '\u0001' + id;
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  /* What this browser last agreed with the server: record → { json, rev, by } */
+  const shadow = new Map();
+
+  /* Is this page served by a Content Studio server? */
+  async function probe() {
+    if (typeof document === 'undefined' || typeof fetch === 'undefined' || typeof location === 'undefined' || !/^https?:$/.test(location.protocol)) return null;
+    const served = !!document.querySelector('meta[name="content-studio"][content="live"]');
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await fetch('api/session', { headers: { 'X-Content-Studio': '1' }, credentials: 'same-origin', cache: 'no-store' });
+        if (res.ok) { const j = await res.json(); if (j && j.mode === 'live') return j; }
+        if (!served) return null;
+      } catch (e) { if (!served) return null; }
+      // the server sent this page, so it is there: wait for it rather than fall back to a private copy
+      if (attempt >= 2) { unreachable(); return new Promise(() => {}); }
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  function unreachable() {
+    document.getElementById('root').innerHTML = `<div style="display:grid;place-items:center;align-content:center;gap:12px;min-height:100vh;padding:24px;text-align:center;font:15px -apple-system,'Segoe UI',system-ui,sans-serif;color:#1d1d1f">
+      <img src="assets/brand/shriram-credit-logo.png" alt="Shriram Credit" style="height:44px;mix-blend-mode:multiply">
+      <b style="font-size:20px">Content Studio can’t be reached</b>
+      <span style="color:#6e6e73;max-width:420px">The server didn’t answer. Check your internet connection and try again. If it keeps happening, tell the Content Studio administrator.</span>
+      <button onclick="location.reload()" style="font:inherit;font-weight:600;padding:10px 18px;border-radius:10px;border:0;background:#1d1d1f;color:#fff;cursor:pointer">Try again</button></div>`;
+  }
+
+  const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS) || '{}') || {}; } catch (e) { return {}; } };
+  function savePrefs() {
+    const p = { env: S.state.env, theme: S.state.theme, showReq: !!S.state.showReq };
+    try { localStorage.setItem(PREFS, JSON.stringify(p)); } catch (e) { /* private browsing: prefs aren't kept */ }
+  }
+  /* What the sign-in page needs before anyone has signed in. */
+  function stub() {
+    const p = readPrefs();
+    return {
+      schema: 1, env: p.env === 'prod' ? 'prod' : 'uat', theme: p.theme === 'dark' ? 'dark' : 'light', showReq: !!p.showReq,
+      currentUserId: null, mfaVerified: false, counters: {},
+      settings: { allowSignup: LIVE.info.allowSignup !== false },
+      users: [], formerUsers: [], categories: [], media: [], authors: [], content: [], redirects: [], variables: [],
+      activity: [], jobs: [], uploads: [], notifications: [], exceptions: [],
+    };
+  }
+
+  /* Uploaded files go to the server, which serves them to everyone signed in. */
+  const REMOTE_FILES = {
+    open: async () => true,
+    async put(id, blob) {
+      const res = await fetch('api/media/' + encodeURIComponent(id), { method: 'PUT', credentials: 'same-origin', headers: { 'X-Content-Studio': '1', 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
+      if (!res.ok) { let m = ''; try { m = (await res.json()).error; } catch (e) { /* not JSON */ } throw new Error(m || `the server answered ${res.status}`); }
+    },
+    async del(id) { try { await fetch('api/media/' + encodeURIComponent(id), { method: 'DELETE', credentials: 'same-origin', headers: { 'X-Content-Studio': '1' } }); } catch (e) { /* offline: the record is gone anyway */ } },
+    all: async () => ({}),
+    clear: async () => {},
+  };
+
+  async function api(method, url, body) {
+    let res;
+    try {
+      res = await fetch(url, { method, credentials: 'same-origin', cache: 'no-store', headers: { 'X-Content-Studio': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
+    } catch (e) {
+      const err = new Error('Content Studio can’t be reached. Check your connection and try again.');
+      err.offline = true;
+      throw err;
+    }
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* not JSON */ }
+    if (!res.ok) {
+      if (res.status === 401 && LIVE.user) sessionEnded();
+      const err = new Error((data && data.error) || `The server answered ${res.status}.`);
+      err.status = res.status; err.data = data || {};
+      throw err;
+    }
+    return data;
+  }
+  S.api = api;
+
+  async function loadLive(info) {
+    LIVE.on = true;
+    LIVE.info = info.public || {};
+    S.idb = REMOTE_FILES;
+    S.state = stub();
+    if (info.user) {
+      try { await S.startSession(info.user); }
+      catch (e) { if (!e.status) { unreachable(); return new Promise(() => {}); } S.state = stub(); LIVE.user = null; }
+    }
+  }
+
+  /* Signed in: get the whole studio, then keep in step with everyone. */
+  S.startSession = async (user) => {
+    const snap = await api('GET', 'api/state');
+    LIVE.user = snap.user || user;
+    LIVE.rev = snap.rev;
+    LIVE.epoch = snap.epoch;
+    LIVE.offline = false;
+    const st = snap.state || {};
+    shadow.clear();
+    for (const [k, [rev, by]] of Object.entries(snap.revs || {})) shadow.set(k, { json: null, rev, by });
+    Object.keys(st).forEach((c) => {
+      if (KEYED[c] && Array.isArray(st[c])) {
+        if (NEWEST_FIRST.has(c)) st[c].reverse();
+        st[c].forEach((el) => { const id = keyOf(c, el); const s = id && shadow.get(sk(c, id)); if (s) s.json = JSON.stringify(el); });
+      } else { const s = shadow.get(sk('$', c)); if (s) s.json = JSON.stringify(st[c]); }
+    });
+    const base = stub();
+    S.state = { ...base, ...st, env: base.env, theme: base.theme, showReq: base.showReq, currentUserId: LIVE.user.id, mfaVerified: true };
+    if (!st.schema && (LIVE.user.roles || []).includes('admin')) {
+      // a brand-new shared studio: the administrator's first visit fills it with the website's live blog
+      const fresh = seed();
+      Object.keys(fresh).forEach((k) => { if (!LOCAL_KEYS.includes(k) && !SERVER_KEYS.includes(k)) S.state[k] = fresh[k]; });
+      S.state.activity = [...S.state.activity, ...fresh.activity.filter((e) => e.action !== 'Set up the administrator')]
+        .filter((e, i, all) => all.findIndex((x) => x.id === e.id) === i);
+      S.state.users = st.users || [];
+      S.state.formerUsers = st.formerUsers || [];
+    }
+    if (S.state.settings.allowSignup === undefined) S.state.settings.allowSignup = true;
+    S.state.activity.sort(byAtDesc);
+    S.state.activity.forEach((e) => Object.freeze(e));
+    const me = S.me();
+    if (me && S.state.env === 'prod' && !me.access.prod) S.state.env = 'uat';
+    startPolling();
+    if (diff().length) await S.sync();
+  };
+
+  /* ---- what changed here since the server last heard from this browser ---- */
+  function diff() {
+    const out = [];
+    const seen = new Set();
+    const st = S.state;
+    for (const c of Object.keys(st)) {
+      if (LOCAL_KEYS.includes(c) || SERVER_KEYS.includes(c)) continue;
+      const v = st[c];
+      if (v === undefined) continue;
+      if (KEYED[c] && Array.isArray(v)) {
+        // oldest first, so the server keeps the same order
+        const list = NEWEST_FIRST.has(c) ? v.slice().reverse() : v;
+        for (const el of list) {
+          const id = keyOf(c, el);
+          if (id === null) continue;
+          const k = sk(c, id);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const json = JSON.stringify(el);
+          const s = shadow.get(k);
+          if (!s || s.json !== json) out.push({ c, id, d: el, json, b: s ? s.rev : 0 });
+        }
+      } else {
+        const k = sk('$', c);
+        seen.add(k);
+        const json = JSON.stringify(v);
+        const s = shadow.get(k);
+        if (!s || s.json !== json) out.push({ c: '$', id: c, d: v, json, b: s ? s.rev : 0 });
+      }
+    }
+    for (const [k, s] of shadow) {
+      if (seen.has(k) || s.json === null) continue;
+      const [c, id] = k.split('\u0001');
+      if (SERVER_KEYS.includes(c) || (c === '$' && (LOCAL_KEYS.includes(id) || SERVER_KEYS.includes(id)))) continue;
+      out.push({ c, id, d: null, json: null, b: s.rev });
+    }
+    return out;
+  }
+
+  /* ---- take in records from the server ---- */
+  function replaceInPlace(target, src) {
+    Object.keys(target).forEach((k) => { if (!(k in src)) delete target[k]; });
+    Object.assign(target, src);
+  }
+  const clashes = [];
+  function applyRemote(list, { force = false } = {}) {
+    const touched = [];
+    const resort = new Set();
+    for (const ch of list) {
+      const k = sk(ch.c, ch.id);
+      const s = shadow.get(k);
+      if (!force && s && s.rev >= ch.rev) continue; // already have this or newer
+      const json = ch.d === null || ch.d === undefined ? null : JSON.stringify(ch.d);
+      if (ch.c === '$') {
+        if (LOCAL_KEYS.includes(ch.id)) continue;
+        const cur = S.state[ch.id];
+        const curJson = cur === undefined ? null : JSON.stringify(cur);
+        if (!force && s && curJson !== s.json && curJson !== json && !SERVER_KEYS.includes(ch.id)) clashes.push({ c: ch.c, id: ch.id, by: ch.by });
+        if (json === null) delete S.state[ch.id];
+        else if (isObj(cur) && isObj(ch.d)) replaceInPlace(cur, ch.d);
+        else S.state[ch.id] = ch.d;
+      } else {
+        if (!KEYED[ch.c]) continue;
+        const arr = Array.isArray(S.state[ch.c]) ? S.state[ch.c] : (S.state[ch.c] = []);
+        const i = arr.findIndex((el) => keyOf(ch.c, el) === ch.id);
+        const cur = i >= 0 ? arr[i] : null;
+        const curJson = cur ? JSON.stringify(cur) : null;
+        if (!force && s && curJson !== s.json && curJson !== json && !SERVER_KEYS.includes(ch.c)) clashes.push({ c: ch.c, id: ch.id, by: ch.by, title: cur && (cur.title || cur.fullName || cur.name) });
+        if (json === null) { if (i >= 0) arr.splice(i, 1); }
+        else if (cur) {
+          if (Object.isFrozen(cur)) arr[i] = ch.c === 'activity' ? Object.freeze(ch.d) : ch.d;
+          else replaceInPlace(cur, ch.d);
+        } else {
+          const el = ch.c === 'activity' ? Object.freeze(ch.d) : ch.d;
+          if (NEWEST_FIRST.has(ch.c)) arr.unshift(el); else arr.push(el);
+          if (ch.c === 'activity' || ch.c === 'notifications') resort.add(ch.c);
+        }
+      }
+      if (json === null) shadow.delete(k); else shadow.set(k, { json, rev: ch.rev, by: ch.by || '' });
+      touched.push(ch);
+    }
+    resort.forEach((c) => S.state[c].sort(byAtDesc));
+    return touched;
+  }
+
+  /* ---- talking to the server: one exchange at a time, in order ---- */
+  let queue = Promise.resolve();
+  const enqueue = (fn) => (queue = queue.then(fn, fn));
+  let pushTimer = null;
+  function schedulePush() {
+    if (!LIVE.on || !LIVE.user) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => { enqueue(push).catch(() => {}); }, 250);
+  }
+  async function push() {
+    if (!LIVE.user) return [];
+    const changes = diff();
+    if (!changes.length) return [];
+    const sent = new Map(changes.map((x) => [sk(x.c, x.id), x.json]));
+    let r;
+    try { r = await api('POST', 'api/sync', { since: LIVE.rev, changes: changes.map(({ c, id, d, b }) => ({ c, id, d, b })) }); }
+    catch (e) { wentOffline(e); return []; }
+    backOnline();
+    if (r.epoch !== LIVE.epoch) { location.reload(); return []; }
+    for (const a of r.applied || []) {
+      const k = sk(a.c, a.id);
+      if (a.ignored || sent.get(k) === null) shadow.delete(k);
+      else shadow.set(k, { json: sent.get(k), rev: a.rev, by: LIVE.user.id });
+    }
+    const theirs = applyRemote(r.changes || []);
+    // the server kept a newer version someone else saved, or refused the change: show its version
+    const titleOf = (x) => { const el = KEYED[x.c] && Array.isArray(S.state[x.c]) ? S.state[x.c].find((e) => keyOf(x.c, e) === x.id) : null; return el && (el.title || el.fullName || el.name); };
+    (r.conflicts || []).forEach((x) => clashes.push({ c: x.c, id: x.id, by: x.by, title: titleOf(x) || (x.d && (x.d.title || x.d.fullName || x.d.name)), refused: x.reason === 'refused' }));
+    const back = applyRemote(r.conflicts || [], { force: true });
+    LIVE.rev = Math.max(LIVE.rev, r.rev);
+    return [...theirs, ...back];
+  }
+  async function pull() {
+    if (!LIVE.user) return [];
+    let r;
+    try { r = await api('GET', 'api/sync?since=' + LIVE.rev); }
+    catch (e) { wentOffline(e); return []; }
+    backOnline();
+    if (r.epoch !== LIVE.epoch || r.reload) { location.reload(); return []; }
+    const touched = applyRemote(r.changes || []);
+    LIVE.rev = Math.max(LIVE.rev, r.rev);
+    return touched;
+  }
+  function wentOffline(e) {
+    if (!e.offline || LIVE.offline) return;
+    LIVE.offline = true;
+    if (C.ui) C.ui.toast('You’re offline. Your changes are kept on this page and sent when the connection is back.', 'warn', 6000);
+  }
+  function backOnline() {
+    if (!LIVE.offline) return;
+    LIVE.offline = false;
+    if (C.ui) C.ui.toast('Back online. Your changes are saved.', 'ok');
+  }
+
+  const remoteListeners = [];
+  S.onRemote = (fn) => remoteListeners.push(fn);
+  /* Send what changed here, then get everyone else's changes. */
+  S.sync = () => enqueue(async () => {
+    clearTimeout(pushTimer);
+    const a = await push();
+    const b = await pull();
+    const touched = [...a, ...b];
+    const found = clashes.splice(0);
+    if (touched.length || found.length) {
+      S.listeners.forEach((fn) => { try { fn(); } catch (err) { console.error(err); } });
+      remoteListeners.forEach((fn) => { try { fn(touched, found); } catch (err) { console.error(err); } });
+    }
+    return touched;
+  });
+  /* Who last changed a record, and at which revision (for "someone else changed this"). */
+  S.revOf = (c, id) => { const s = shadow.get(sk(c, String(id))); return s ? { rev: s.rev, by: s.by } : { rev: 0, by: '' }; };
+
+  let pollTimer = null;
+  function startPolling() {
+    clearInterval(pollTimer);
+    pollTimer = setInterval(() => { if (LIVE.user && document.visibilityState === 'visible') S.sync(); }, 8000);
+  }
+  if (typeof document !== 'undefined' && typeof window.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => { if (LIVE.user && document.visibilityState === 'visible') S.sync(); });
+    window.addEventListener('online', () => { if (LIVE.user) S.sync(); });
+    // changes not yet sent: ask before the page closes
+    window.addEventListener('beforeunload', (e) => {
+      if (LIVE.user && diff().length) { schedulePush(); e.preventDefault(); e.returnValue = ''; }
+    });
+  }
+
+  /* New record numbers come from the server, so two people never make the same ART-0016. */
+  const pools = {};
+  const asked = {};
+  function liveNumber(name) {
+    const pool = pools[name] || (pools[name] = []);
+    if (!pool.length) {
+      const burst = Date.now() - (asked[name] || 0) < 3000; // many at once (bulk upload): ask for ten
+      asked[name] = Date.now();
+      const x = new XMLHttpRequest();
+      x.open('POST', 'api/ids', false); // the studio expects the number straight away
+      x.setRequestHeader('X-Content-Studio', '1');
+      x.setRequestHeader('Content-Type', 'application/json');
+      try { x.send(JSON.stringify({ name, count: burst ? 10 : 1 })); } catch (e) { /* offline */ }
+      if (x.status !== 200) {
+        const msg = 'Content Studio couldn’t get a new number from the server. Check your connection and try again.';
+        if (C.ui) C.ui.toast(msg, 'err', 6000);
+        throw new Error(msg);
+      }
+      pool.push(...JSON.parse(x.responseText).numbers);
+    }
+    return pool.shift();
+  }
+
+  function sessionEnded() {
+    if (!LIVE.user) return;
+    LIVE.user = null;
+    clearInterval(pollTimer);
+    shadow.clear();
+    S.state = stub();
+    if (C.auth) { C.auth.render('signin'); if (C.ui) C.ui.toast('Your session has ended. Sign in again.', 'info', 5000); }
+  }
+  S.signOut = async () => {
+    if (!LIVE.on) return;
+    await S.sync().catch(() => {});
+    try { await api('POST', 'api/auth/signout', { env: S.state.env }); } catch (e) { /* signed out already */ }
+    LIVE.user = null;
+    clearInterval(pollTimer);
+    shadow.clear();
+    S.state = stub();
   };
 
   /* ------------------------------------------------------------------ */
@@ -342,9 +725,10 @@
   S.mediaUrl = (id) => {
     const m = S.media(id);
     if (!m) return null;
-    return m.src || S.blobUrls[id] || null;
+    return m.src || S.blobUrls[id] || (LIVE.on ? 'api/media/' + encodeURIComponent(id) : null);
   };
   S.next = (name, prefix, width = 4) => {
+    if (LIVE.on && LIVE.user) return prefix + U.pad(liveNumber(name), width);
     S.state.counters[name] = (S.state.counters[name] || 0) + 1;
     return prefix + U.pad(S.state.counters[name], width);
   };

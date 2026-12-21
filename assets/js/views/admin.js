@@ -75,6 +75,15 @@
   // What a set of roles allows in any environment (the same rule R.can applies).
   const allows = (roles, p) => roles.includes('admin') || (!(roles.length === 1 && roles[0] === 'viewer') && roles.some((r) => (R.PERMS[p] || []).includes(r)));
   const isAdmin = (u) => u.roles.includes('admin');
+  const live = () => !!(S.live && S.live.on);
+  /* Shared studio: people change only through the server, which checks who is asking. */
+  const liveAccess = async (action, payload) => {
+    try {
+      const r = await S.api('POST', 'api/access/' + action, { ...payload, env: S.state.env });
+      await S.sync();
+      return r;
+    } catch (e) { UI.toast(e.message, 'err', 5000); return null; }
+  };
   const roleNames = (rs) => rs.map(R.roleLabel).join(', ');
   const envNames = (a) => [a.uat && 'UAT', a.prod && 'Production'].filter(Boolean).join(' and ') || 'no environment';
   const canSummary = (rs) => {
@@ -118,7 +127,7 @@
         title: `Requests to join${requests.length ? ` <span class="role-chip">${requests.length}</span>` : ''}`, icon: 'person', flush: true, collapsible: false, cls: 'req-box',
         tools: `<span class="row small" style="gap:8px"><span class="muted">Let people ask to join</span>${UI.toggle('id="join-on" aria-label="Let people ask to join"', joinOn)}</span>`,
         body: requests.length
-          ? `<div class="list">${requests.map((u) => `<div class="list-item">${UI.avatar(u)}<div class="grow"><div class="t1">${esc(u.name)} <span class="muted" style="font-weight:400">· ${esc(C.auth.teamLabel(u.team) || 'No team')}</span></div><div class="t2">${esc(u.email)}${u.mobile ? ` · ${esc(C.auth.fmtMobile(u.mobile))} verified` : ''} · asked ${U.rel(u.createdAt)}${u.requestedRole ? ` · team usually gets ${esc(R.roleLabel(u.requestedRole))}` : ''}</div></div><button class="btn btn-sm" data-decline="${u.id}">Decline</button><button class="btn btn-sm btn-primary" data-approve="${u.id}">Review & Approve</button></div>`).join('')}</div>`
+          ? `<div class="list">${requests.map((u) => `<div class="list-item">${UI.avatar(u)}<div class="grow"><div class="t1">${esc(u.name)} <span class="muted" style="font-weight:400">· ${esc(C.auth.teamLabel(u.team) || 'No team')}</span></div><div class="t2">${esc(u.email)}${u.emailVerifiedAt ? ' verified' : ''}${u.mobile ? ` · ${esc(C.auth.fmtMobile(u.mobile))}${u.mobileVerifiedAt ? ' verified' : ''}` : ''} · asked ${U.rel(u.createdAt)}${u.requestedRole ? ` · team usually gets ${esc(R.roleLabel(u.requestedRole))}` : ''}</div></div><button class="btn btn-sm" data-decline="${u.id}">Decline</button><button class="btn btn-sm btn-primary" data-approve="${u.id}">Review & Approve</button></div>`).join('')}</div>`
           : `<div class="empty" style="padding:26px 20px">${UI.icon('check')}<h4>No one is waiting</h4><div class="small">${joinOn ? 'When someone asks to join from the sign-in page, they appear here and you get a notification. They can’t see or change anything until you approve them.' : 'Asking to join is turned off, so the sign-in page doesn’t offer it. Use Add Person to let someone in.'}</div></div>`,
       })}
       <div class="table-wrap"><div class="table-scroll"><table class="t">
@@ -148,10 +157,10 @@
       u = u || { name: '', email: '', mobile: '', team: '', roles: ['writer'], access: { uat: true, prod: false }, active: true };
       const start = mode === 'approve' ? [u.requestedRole || 'viewer'] : u.roles;
       const adminLocked = !me.owner;
-      const who = `<div class="access-who">${UI.avatar(u, 'lg')}<div style="min-width:0"><div style="font-weight:600">${esc(u.name)}</div><div class="small muted">${esc(u.email)}${u.mobile ? ` · ${esc(C.auth.fmtMobile(u.mobile))}${mode === 'approve' ? ' verified' : ''}` : ''}</div>${mode === 'approve' ? `<div class="small muted">${esc(C.auth.teamLabel(u.team) || 'No team')} · asked ${U.rel(u.createdAt)}</div>` : ''}</div></div>`;
+      const who = `<div class="access-who">${UI.avatar(u, 'lg')}<div style="min-width:0"><div style="font-weight:600">${esc(u.name)}</div><div class="small muted">${esc(u.email)}${u.emailVerifiedAt && mode === 'approve' ? ' verified' : ''}${u.mobile ? ` · ${esc(C.auth.fmtMobile(u.mobile))}${mode === 'approve' && u.mobileVerifiedAt ? ' verified' : ''}` : ''}</div>${mode === 'approve' ? `<div class="small muted">${esc(C.auth.teamLabel(u.team) || 'No team')} · asked ${U.rel(u.createdAt)}</div>` : ''}</div></div>`;
       const details = `${fresh ? `<div class="grid-2"><div class="field"><label for="ax-n">Full name</label><input class="input" id="ax-n" autocomplete="off"></div><div class="field"><label for="ax-e">Work email</label><input class="input" id="ax-e" type="email" placeholder="name@shriramcredit.in" autocomplete="off"></div></div>` : ''}
         ${mode !== 'approve' ? `<div class="grid-2"><div class="field"><label for="ax-m">Mobile number <span class="muted" style="font-weight:400">(optional)</span></label><div class="input-group"><span class="addon">+91</span><input class="input" id="ax-m" type="tel" inputmode="numeric" maxlength="16" placeholder="98765 43210" value="${esc(C.auth.typeMobile(u.mobile || ''))}"></div></div><div class="field"><label for="ax-t">Team</label><select class="select" id="ax-t"><option value="">No team</option>${C.auth.TEAMS.map((t) => `<option value="${t.id}" ${u.team === t.id ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></div></div>
-        <div class="hint" style="margin:-6px 0 14px">Sign-in codes go to this mobile number. Without one, they go to the work email.</div>` : ''}`;
+        <div class="hint" style="margin:-6px 0 14px">${live() ? 'Sign-in codes are emailed to the work email. People can type this mobile number instead of their email to sign in.' : 'Sign-in codes go to this mobile number. Without one, they go to the work email.'}</div>` : ''}`;
       const roleBox = self
         ? `<div class="field"><label>Roles</label><div>${UI.roleChips(u.roles)}</div><div class="hint">${u.owner ? 'You are the primary administrator. No one can change your roles, disable or remove your account.' : 'Ask the primary administrator to change your own roles.'}</div></div>`
         : `<div class="field"><label>What can they do?</label><div class="stack" style="gap:6px">${roles.map((r) => `<label class="check" style="align-items:flex-start"><input type="checkbox" data-role="${r}" ${start.includes(r) ? 'checked' : ''} ${r === 'admin' && adminLocked ? 'disabled' : ''}><div><b>${esc(R.ROLES[r].label)}</b>${r === 'admin' && adminLocked ? ' <span class="muted small">(only the primary administrator can give this)</span>' : ''}<div class="small muted">${esc(R.ROLES[r].desc)}</div></div></label>`).join('')}</div></div>
@@ -197,6 +206,20 @@
                 if (!ok) return false;
               }
             }
+            if (live()) {
+              const team = val('#ax-t');
+              const action = { add: 'add', approve: 'approve', edit: 'update', self: 'self' }[mode];
+              const payload = mode === 'add' ? { name: u.name, email: u.email, mobile, team, roles: next, access }
+                : mode === 'approve' ? { id: u.id, roles: next, access }
+                  : mode === 'self' ? { mobile, team }
+                    : { id: u.id, roles: next, access, mobile, team };
+              const r = await liveAccess(action, payload);
+              if (!r) return false;
+              if (r.unchanged) { UI.toast('No changes to save', 'info'); return; }
+              UI.toast({ add: `${u.name} added. We’ve emailed them.`, approve: `${u.name} can now sign in. We’ve emailed them.`, edit: 'Access saved', self: 'Details saved' }[mode], 'ok');
+              redraw();
+              return;
+            }
             const before = { roles: [...(u.roles || [])], access: { ...(u.access || {}) }, mobile: u.mobile || '', team: u.team || '' };
             if (mode !== 'approve') { u.mobile = mobile; u.team = val('#ax-t'); }
             u.roles = next;
@@ -240,8 +263,12 @@
       b.onclick = async () => {
         const u = find(b.dataset.decline);
         if (!u) return;
-        const ok = await UI.confirm(`Decline ${esc(u.name)}’s request?`, 'They won’t be able to sign in. Their request stays in the activity log, and they can ask again later.', { ok: 'Decline Request', danger: true });
+        const ok = await UI.confirm(`Decline ${esc(u.name)}’s request?`, `They won’t be able to sign in. Their request stays in the activity log, and they can ask again later.${live() ? ' We’ll email them that it wasn’t approved.' : ''}`, { ok: 'Decline Request', danger: true });
         if (!ok) return;
+        if (live()) {
+          if (await liveAccess('decline', { id: u.id })) { UI.toast(`Declined ${u.name}’s request`, 'ok'); redraw(); }
+          return;
+        }
         S.retireUser(S.state, u, 'Request declined', me.id);
         S.log('Declined request to join', { kind: 'user', id: u.id, title: u.name }, u.email);
         S.save();
@@ -254,7 +281,12 @@
         const u = find(b.dataset.more);
         if (!u || !canChange(u)) return;
         UI.menu(b, [
-          { label: u.active ? 'Disable Account' : 'Enable Account', icon: u.active ? 'lock' : 'check', onClick: () => {
+          { label: u.active ? 'Disable Account' : 'Enable Account', icon: u.active ? 'lock' : 'check', onClick: async () => {
+            if (live()) {
+              const on = !u.active;
+              if (await liveAccess('active', { id: u.id, active: on })) { UI.toast(on ? `${u.name} can sign in again` : `${u.name} can no longer sign in`, 'ok'); redraw(); }
+              return;
+            }
             u.active = !u.active;
             S.log(u.active ? 'Enabled account' : 'Disabled account', { kind: 'user', id: u.id, title: u.name }, u.active ? 'Can sign in again' : 'Can’t sign in; history kept');
             S.save();
@@ -265,6 +297,10 @@
           { label: 'Remove from Content Studio…', icon: 'trash', danger: true, onClick: async () => {
             const ok = await UI.confirm(`Remove ${esc(u.name)}?`, 'They won’t be able to sign in, and their account is deleted. Their name stays in the activity log and version history. They can ask to join again later.', { ok: 'Remove', danger: true });
             if (!ok) return;
+            if (live()) {
+              if (await liveAccess('remove', { id: u.id })) { UI.toast(`${u.name} removed`, 'ok'); redraw(); }
+              return;
+            }
             S.retireUser(S.state, u, 'Removed by the administrator', me.id);
             S.log('Removed from Content Studio', { kind: 'user', id: u.id, title: u.name }, `${u.email}; had ${roleNames(u.roles)}`);
             S.save();
@@ -371,14 +407,14 @@
               <div class="field"><label>Name</label><input class="input" data-disc="${i}" data-k="name" value="${esc(x.name)}" ${dis}></div>
               <div class="field"><label>Text</label><textarea class="textarea" data-disc="${i}" data-k="text" style="min-height:80px" ${dis}>${esc(x.text)}</textarea></div>
               <div class="small" style="font-weight:600;margin-bottom:6px">Mandatory on</div><div class="row wrap" style="gap:12px">${DISC_FOR.map(([k, l]) => `<label class="check"><input type="checkbox" data-discfor="${i}" value="${k}" ${(x.mandatoryFor || []).includes(k) ? 'checked' : ''} ${dis}><span class="small">${l}</span></label>`).join('')}</div></div>`).join('')}` })}
-          ${UI.box({ title: 'Backup & recovery', icon: 'history', body: `<div class="hint" style="margin-bottom:10px"><span class="req-tag">CMS-046</span> Targets to be agreed with IT. In this prototype a backup is a JSON file of all content, settings and the log; uploaded media files stay in this browser.</div>
+          ${UI.box({ title: 'Backup & recovery', icon: 'history', body: `<div class="hint" style="margin-bottom:10px"><span class="req-tag">CMS-046</span> Targets to be agreed with IT. ${live() ? 'The server keeps a copy of the whole studio every day for 14 days. A download here is a JSON file of all content, settings and the log; uploaded media files stay on the server. Restoring keeps the current team and access.' : 'In this prototype a backup is a JSON file of all content, settings and the log; uploaded media files stay in this browser.'}</div>
             <div class="grid-2"><div class="field"><label>Recovery point objective (RPO)</label><input class="input" data-v="rpo" value="${esc(d.rpo)}" ${dis}></div><div class="field"><label>Recovery time objective (RTO)</label><input class="input" data-v="rto" value="${esc(d.rto)}" ${dis}></div></div>
             ${num('retentionYears', 'Keep the activity log and versions for (years)', 1, 20)}
             <div class="small muted" style="margin-bottom:12px">Last backup: ${d.lastBackupAt ? `${U.fmtDateTime(d.lastBackupAt)} ${U.tzLabel()}` : 'never'}</div>
             <div class="row wrap"><button class="btn" id="b-down" ${dis}>${UI.icon('download', 'sm')}Download Backup</button><button class="btn" id="b-rest" ${dis}>${UI.icon('upload', 'sm')}Restore from Backup…</button><input type="file" id="b-file" accept=".json,application/json" hidden></div>` })}
           ${UI.box({ title: 'Prototype controls', icon: 'sparkle', body: `
             <div class="switch-row"><div><div class="t">Make the next publish fail</div><div class="d"><span class="req-tag">CMS-042</span> The next publish attempt fails once, so you can see the failure alert and retry. The previous live version stays.</div></div>${UI.toggle('data-v="simulateFailure"', d.simulateFailure, !can)}</div>
-            <div class="row" style="margin-top:12px"><button class="btn btn-danger" id="b-reset" ${dis}>${UI.icon('refresh', 'sm')}Start Over…</button><span class="small muted" style="margin-left:10px">Back to the website’s live blog and nothing else</span></div>` })}
+            ${live() ? '' : `<div class="row" style="margin-top:12px"><button class="btn btn-danger" id="b-reset" ${dis}>${UI.icon('refresh', 'sm')}Start Over…</button><span class="small muted" style="margin-left:10px">Back to the website’s live blog and nothing else</span></div>`}` })}
         </div>
       </div></div>`;
     siteConn(el);
@@ -447,7 +483,7 @@
         C.app.boot();
       } catch (e) { UI.toast(e.message, 'err', 5000); }
     };
-    el.querySelector('#b-reset').onclick = async () => {
+    if (el.querySelector('#b-reset')) el.querySelector('#b-reset').onclick = async () => {
       const ok = await UI.confirm('Start over?', 'Everything made in this browser is deleted: articles, pages, author profiles, uploads, redirects, settings, people and the activity log. The studio goes back to the website’s eight live blog articles and the administrator account. Uploaded media files are deleted. You will be signed out.', { ok: 'Delete Everything and Start Over', danger: true });
       if (!ok) return;
       dirty = false;

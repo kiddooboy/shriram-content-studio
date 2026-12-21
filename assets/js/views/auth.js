@@ -1,15 +1,19 @@
 /* Shriram Credit Content Studio: sign-in and requests to join (CMS-001)
-   Passwordless sign-in: a one-time code goes to the person's registered mobile number,
-   or to their work email when no mobile is registered.
-   Joining: details → confirm → verify mobile with a one-time code → request sent.
-   A request gives no access at all until the administrator approves it on Team & Access
-   and chooses the person's roles (CMS-002) and environments (CMS-003).
-   Prototype: no SMS or email is sent. The code is shown on screen instead. */
+   Shared studio (served by server.js): passwordless sign-in with a one-time code that the
+   server emails to the person's work email; they can type their email or mobile number.
+   Joining: details → confirm → verify the work email with a code → request sent. The request
+   reaches every administrator (Team & Access, a notification and an email) and gives no access
+   at all until one of them approves it and chooses the person's roles (CMS-002) and
+   environments (CMS-003).
+   Single-browser prototype (opened as a file or from a static host): no SMS or email is sent;
+   the code is shown on screen instead, and requests stay in this browser. */
 (function (C) {
   'use strict';
   const U = C.util, S = C.store, R = C.rules, UI = C.ui;
   const AU = (C.auth = {});
   const esc = U.esc;
+  const live = () => !!(S.live && S.live.on);
+  const ownerName = () => (live() ? S.live.info.ownerName : (S.owner() || {}).name) || '';
 
   AU.TEAMS = [
     { id: 'content', label: 'Content & Marketing', role: 'writer' },
@@ -43,7 +47,7 @@
   const maskMobile = (m) => `+91 ${m.slice(0, 2)}••• ••${m.slice(7)}`;
   const maskEmail = (e) => { const [l, d] = String(e).split('@'); return `${l.slice(0, 2)}${'•'.repeat(Math.min(8, Math.max(3, l.length - 2)))}@${d}`; };
   // where a code went: a masked mobile number, or a masked work email
-  const dest = (o) => (o.mobile ? maskMobile(o.mobile) : maskEmail(o.email));
+  const dest = (o) => o.shown || (o.mobile ? maskMobile(o.mobile) : maskEmail(o.email));
   const validEmail = (e) => /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$/.test(e) && /\.[a-z]{2,}$/i.test(e);
   const validName = (n) => /^[\p{L}][\p{L} .'-]{1,59}$/u.test(n);
   const findByEmail = (e) => S.state.users.find((u) => (u.email || '').toLowerCase() === e.toLowerCase());
@@ -104,7 +108,7 @@
     </div>`;
   }
   const tabs = (on) => S.state.settings.allowSignup === false ? '' : `<div class="seg auth-tabs" role="tablist"><button type="button" role="tab" class="${on === 'signin' ? 'on' : ''}" data-go="signin" aria-selected="${on === 'signin'}">Sign in</button><button type="button" role="tab" class="${on === 'signup' ? 'on' : ''}" data-go="signup" aria-selected="${on === 'signup'}">Request access</button></div>`;
-  const steps = (n) => `<ol class="auth-steps" aria-label="Steps">${['Your details', 'Confirm', 'Verify mobile'].map((l, i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'on' : ''}"><span>${i + 1 < n ? UI.icon('check', 'xs') : i + 1}</span>${l}</li>`).join('')}</ol>`;
+  const steps = (n) => `<ol class="auth-steps" aria-label="Steps">${['Your details', 'Confirm', live() ? 'Verify email' : 'Verify mobile'].map((l, i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'on' : ''}"><span>${i + 1 < n ? UI.icon('check', 'xs') : i + 1}</span>${l}</li>`).join('')}</ol>`;
   const err = (k) => (flow.errors[k] ? `<div class="hint err" id="${k}-err">${flow.errors[k]}</div>` : '');
   const inv = (k) => (flow.errors[k] ? 'invalid' : '');
   const back = (to, label = 'Back') => `<button type="button" class="login-back" data-go="${to}">${UI.icon('chevL', 'sm')}${label}</button>`;
@@ -114,12 +118,12 @@
     signin: () => `
       ${tabs('signin')}
       <h1>Welcome back</h1>
-      <p class="auth-lead">Sign in with your work account, or get a one-time code on your registered mobile.</p>
+      ${live() ? '<p class="auth-lead">Enter your work email or mobile number. We’ll email a one-time code to your work email.</p>' : `<p class="auth-lead">Sign in with your work account, or get a one-time code on your registered mobile.</p>
       <div class="auth-providers">
         <button class="auth-provider" type="button" id="sso" data-provider="microsoft">${LOGO.microsoft}Continue with Microsoft</button>
         <button class="auth-provider" type="button" id="sso-google" data-provider="google">${LOGO.google}Continue with Google</button>
       </div>
-      <div class="auth-or"><span>OR</span></div>
+      <div class="auth-or"><span>OR</span></div>`}
       <form id="f-signin" novalidate>
         <div class="field"><label for="si-id">Work email or mobile number</label>
           <input class="input input-lg ${inv('ident')}" id="si-id" autocomplete="username" inputmode="email" placeholder="name@shriramcredit.in or 98765 43210" value="${esc(flow.ident)}" aria-describedby="ident-err">${err('ident')}</div>
@@ -149,7 +153,7 @@
       ${back('signup', 'Edit details')}
       ${steps(2)}
       <h1>Check your details</h1>
-      <p class="auth-lead">Make sure everything is right before we send the code.</p>
+      <p class="auth-lead">${live() ? `Make sure everything is right. We’ll email a code to <b>${esc(d.email)}</b> to confirm it’s yours.` : 'Make sure everything is right before we send the code.'}</p>
       <dl class="auth-review">
         <div><dt>Full name</dt><dd>${esc(d.name)}</dd></div>
         <div><dt>Work email</dt><dd>${esc(d.email)}</dd></div>
@@ -167,15 +171,15 @@
       return `
       ${back(o.purpose === 'signup' ? 'confirm' : 'signin', o.purpose === 'signup' ? 'Back' : 'Use a different email or number')}
       ${o.purpose === 'signup' ? steps(3) : ''}
-      <h1>${o.purpose === 'signup' ? 'Verify your mobile number' : 'Enter your code'}</h1>
-      <p class="auth-lead">We sent a ${OTP_LEN}-digit code to <b>${esc(dest(o))}</b>. It expires in <span id="otp-exp">${mmss(o.exp - Date.now())}</span>.</p>
+      <h1>${o.purpose === 'signup' ? (live() ? 'Verify your work email' : 'Verify your mobile number') : 'Enter your code'}</h1>
+      <p class="auth-lead">We sent a ${OTP_LEN}-digit code to <b>${esc(dest(o))}</b>. It expires in <span id="otp-exp">${mmss(o.exp - Date.now())}</span>.${live() ? ' Check your junk folder if it isn’t in your inbox.' : ''}</p>
       <form id="f-otp" novalidate>
         <div class="otp" role="group" aria-label="${OTP_LEN}-digit code">${Array.from({ length: OTP_LEN }, (_, i) => `<input class="otp-box" inputmode="numeric" pattern="[0-9]*" ${i === 0 ? 'autocomplete="one-time-code"' : 'autocomplete="off"'} aria-label="Digit ${i + 1}" data-i="${i}">`).join('')}</div>
         <div class="hint err" id="otp-err" role="alert">${flow.errors.otp || ''}</div>
         <button class="btn btn-primary btn-xl" type="submit" id="otp-verify">${o.purpose === 'signup' ? 'Verify and send request' : 'Verify and sign in'}</button>
       </form>
       <p class="auth-switch">Didn’t get it? <button type="button" class="link" id="otp-resend" disabled>Resend in <span id="otp-wait">${mmss(o.resendAt - Date.now())}</span></button></p>
-      <div class="auth-demo">${UI.icon('info', 'sm')}<div><b>Prototype:</b> no ${o.mobile ? 'SMS' : 'email'} is sent. Your code is <span class="code" id="otp-demo">${o.code.slice(0, 3)} ${o.code.slice(3)}</span></div></div>`;
+      ${o.code ? `<div class="auth-demo">${UI.icon('info', 'sm')}<div><b>${live() ? 'Test server' : 'Prototype'}:</b> no ${o.mobile ? 'SMS' : 'email'} is sent. Your code is <span class="code" id="otp-demo">${o.code.slice(0, 3)} ${o.code.slice(3)}</span></div></div>` : ''}`;
     },
 
     sso: () => `
@@ -185,10 +189,10 @@
       <div class="login-users">${S.state.users.filter((u) => u.active && !u.pending).map((u) => `<button type="button" class="login-user" data-u="${u.id}">${UI.avatar(u)}<div><div class="t1">${esc(u.name)}</div><div class="t2">${u.roles.map(R.roleLabel).join(' · ')}</div></div><span class="grow"></span>${UI.icon('chevR', 'sm')}</button>`).join('')}</div>`,
 
     requested: () => {
-      const d = flow.sent, t = AU.team(d.team), owner = S.owner();
+      const d = flow.sent, t = AU.team(d.team), owner = ownerName();
       return `
       <h1>Request sent</h1>
-      <p class="auth-lead">Your mobile number is verified. ${owner ? `<b>${esc(owner.name)}</b>, the administrator,` : 'The administrator'} will review your request and choose what you can do. You can sign in once it’s approved.</p>
+      <p class="auth-lead">${live() ? 'Your work email is verified.' : 'Your mobile number is verified.'} ${owner ? `<b>${esc(owner)}</b>, the administrator,` : 'The administrator'} will review your request and choose what you can do. You can sign in once it’s approved${live() ? ', and we’ll email you when it is' : ''}.</p>
       <dl class="auth-review">
         <div><dt>Full name</dt><dd>${esc(d.name)}</dd></div>
         <div><dt>Work email</dt><dd>${esc(d.email)}</dd></div>
@@ -221,6 +225,7 @@
     else if (!validName(d.name)) e.name = 'Use letters, spaces, dots, hyphens or apostrophes (2–60 characters).';
     if (!d.email) e.email = 'Enter your work email.';
     else if (!validEmail(d.email)) e.email = 'Enter a valid email address, like name@shriramcredit.in.';
+    else if (live() && (S.live.info.domains || []).length && !S.live.info.domains.includes(d.email.split('@')[1])) e.email = `Use your work email (${S.live.info.domains.map((x) => '@' + esc(x)).join(' or ')}).`;
     else if (findByEmail(d.email)) e.email = 'An account with this email already exists. <button type="button" class="link" data-go="signin">Sign in instead</button>';
     if (!d.mobile) e.mobile = 'Enter your mobile number.';
     else if (!AU.validMobile(d.mobile)) e.mobile = 'Use a 10-digit number starting with 6–9.';
@@ -242,6 +247,42 @@
     draw();
   }
 
+  /* Shared studio: the server makes the code and emails it (purpose: 'signin' or 'signup'). */
+  const fieldErrors = (er = {}) => {
+    const out = {};
+    ['name', 'email', 'mobile', 'team'].forEach((k) => { if (er[k]) out[k] = esc(er[k]); });
+    if (er.emailTaken) out.email += ' <button type="button" class="link" data-go="signin">Sign in instead</button>';
+    if (er.mobileTaken) out.mobile += ' <button type="button" class="link" data-go="signin">Sign in instead</button>';
+    return out;
+  };
+  async function liveSend(purpose, btn) {
+    const label = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Sending…'; }
+    try {
+      const r = purpose === 'signup'
+        ? await S.api('POST', 'api/auth/join', flow.draft)
+        : await S.api('POST', 'api/auth/code', { ident: flow.ident });
+      flow.otp = { purpose, challenge: r.challenge, shown: r.to, email: '', mobile: '', code: r.devCode || '', exp: Date.now() + r.expiresIn, resendAt: Date.now() + r.resendIn };
+      flow.errors = {};
+      flow.view = 'otp';
+      draw();
+    } catch (e) {
+      if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = label; }
+      const x = e.data || {};
+      if (purpose === 'signup') {
+        if (x.code === 'fields') { flow.errors = fieldErrors(x.errors); flow.view = 'signup'; draw(); return; }
+        flow.errors = { confirm: esc(e.message) };
+        flow.view = 'confirm';
+        draw();
+        return;
+      }
+      let msg = esc(e.message);
+      if (x.code === 'not_found') msg += S.state.settings.allowSignup === false ? ' Ask the Content Studio administrator for access.' : ' <button type="button" class="link" data-go="signup">Request access</button>';
+      flow.errors = { ident: msg };
+      draw();
+    }
+  }
+
   function verify(root) {
     const o = flow.otp;
     const boxes = [...root.querySelectorAll('.otp-box')];
@@ -253,6 +294,34 @@
       root.querySelector('.otp').classList.remove('shake'); void root.querySelector('.otp').offsetWidth; root.querySelector('.otp').classList.add('shake');
     };
     if (code.length < OTP_LEN) return fail(`Enter all ${OTP_LEN} digits.`);
+    if (live()) {
+      const btn = root.querySelector('#otp-verify');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spin"></span>Verifying…';
+      S.api('POST', 'api/auth/verify', { challenge: o.challenge, code, env: S.state.env }).then(async (r) => {
+        if (r.kind === 'signin') {
+          try { await S.startSession(r.user); } catch (e) { location.reload(); return; } // signed in: a reload picks the session up
+          signIn(S.me());
+          return;
+        }
+        flow.errors = {};
+        flow.sent = { ...flow.draft };
+        flow.draft = fresh('signup').draft;
+        flow.view = 'requested';
+        draw();
+      }).catch((e) => {
+        if (!btn.isConnected) return;
+        btn.disabled = false;
+        btn.textContent = o.purpose === 'signup' ? 'Verify and send request' : 'Verify and sign in';
+        const x = e.data || {};
+        if (x.code === 'fields') { flow.errors = fieldErrors(x.errors); flow.view = 'signup'; draw(); return; }
+        boxes.forEach((b) => { b.value = ''; });
+        boxes[0].focus();
+        fail(e.message);
+      });
+      return;
+    }
     if (Date.now() > o.exp) return fail('This code has expired. Send a new one.');
     if (o.tries >= MAX_TRIES) return fail('Too many wrong attempts. Send a new code.');
     if (code !== o.code) {
@@ -273,7 +342,7 @@
     if (S.state.env === 'prod' && !u.access.prod) S.state.env = 'uat';
     S.state.currentUserId = u.id;
     S.state.mfaVerified = true;
-    S.log('Signed in', { kind: 'user', id: u.id, title: u.name }, how, u.id);
+    if (!live()) S.log('Signed in', { kind: 'user', id: u.id, title: u.name }, how, u.id); // the server records shared sign-ins
     S.save();
     // every sign-in opens the dashboard, whatever page the last person was on
     history.replaceState(null, '', '#/dashboard');
@@ -324,6 +393,7 @@
         if (!id) msg = 'Enter your work email or mobile number.';
         else if (id.includes('@')) { if (!validEmail(id)) msg = 'Enter a valid email address.'; else u = findByEmail(id); }
         else { const m = AU.normMobile(id); if (!AU.validMobile(m)) msg = 'Enter a valid email address or 10-digit mobile number.'; else u = findByMobile(m); }
+        if (!msg && live()) { liveSend('signin', root.querySelector('#si-send')); return; }
         if (!msg && !u) msg = `We couldn’t find an account with these details.${S.state.settings.allowSignup === false ? ' Ask the Content Studio administrator for access.' : ' <button type="button" class="link" data-go="signup">Request access</button>'}`;
         if (!msg && u.pending) msg = 'Your request to join is waiting for the administrator. You can sign in once it’s approved.';
         if (!msg && !u.active) msg = 'This account is disabled. Ask the Content Studio administrator to turn it back on.';
@@ -367,6 +437,7 @@
         if (!ok.checked) { flow.errors = { confirm: 'Tick the box to confirm your details.' }; draw(); return; }
         const clash = checkDraft();
         if (Object.keys(clash).length) { flow.errors = clash; flow.view = 'signup'; draw(); return; }
+        if (live()) { liveSend('signup', $('#su-send')); return; }
         sendCode('signup', { mobile: flow.draft.mobile }, null);
       };
     }
@@ -402,8 +473,19 @@
       boxes[0].focus();
       $('#f-otp').addEventListener('submit', (e) => { e.preventDefault(); verify(root); });
       const resend = $('#otp-resend');
-      resend.onclick = () => {
+      resend.onclick = async () => {
         if (Date.now() < o.resendAt) return;
+        if (live()) {
+          resend.disabled = true;
+          try {
+            const r = await S.api('POST', 'api/auth/resend', { challenge: o.challenge });
+            Object.assign(o, { code: r.devCode || '', shown: r.to, exp: Date.now() + r.expiresIn, resendAt: Date.now() + r.resendIn });
+            flow.errors = {};
+            draw();
+            UI.toast(`New code sent to ${dest(o)}`, 'info');
+          } catch (e) { if (resend.isConnected) resend.disabled = false; UI.toast(e.message, 'err', 5000); }
+          return;
+        }
         Object.assign(o, { code: newCode(), exp: Date.now() + OTP_TTL, resendAt: Date.now() + RESEND_AFTER, tries: 0 });
         flow.errors = {};
         draw();

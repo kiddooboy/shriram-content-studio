@@ -1,7 +1,23 @@
 #!/usr/bin/env node
-/* Local web server for the Shriram Credit CMS prototype. No dependencies.
+/* Web server for the Shriram Credit Content Studio. No dependencies (Node 22.13 or later).
    Usage:  node server.js [port]      then open http://localhost:5173/
-   Listens on this computer only (127.0.0.1).
+   Listens on this computer only (127.0.0.1) unless HOST says otherwise.
+
+   The shared studio (server/studio.js): everyone signs in here, and everything people do is
+   kept in one SQLite database (server/live.js) in CMS_DATA_DIR (default .data/), so every
+   phone and laptop sees the same studio. Requests to join wait there for an administrator.
+   Settings, all optional on this computer:
+     PUBLIC_URL          the address people open, e.g. https://d123.cloudfront.net (emails link to it;
+                         https also turns on secure cookies and HSTS)
+     OWNER_EMAIL / OWNER_NAME   the primary administrator (default yogeshwaran.n@shriramcredit.in)
+     JOIN_EMAIL_DOMAINS  who may ask to join, comma-separated (default shriramcredit.in)
+     SMTP_USER / SMTP_PASS / SMTP_HOST / SMTP_PORT   where sign-in codes are emailed from (server/mail.js)
+     TRUST_PROXY=1       behind a reverse proxy on this machine (Caddy, see deploy/): the visitor's
+                         address is read from X-Forwarded-For
+     ORIGIN_SECRET       when behind CloudFront: the X-Origin-Verify value CloudFront adds; other
+                         requests are refused, and the visitor's address is read from X-Forwarded-For
+   Without SMTP and PUBLIC_URL on this computer, codes are shown on the sign-in screen instead
+   (local testing only; never in production).
 
    Website hand-off (core/website.js): when an article is published or
    unpublished, the CMS page sends the site export here, and this server commits
@@ -13,15 +29,23 @@
    with Contents: read and write on that repository only). Optional:
    WEBSITE_BRANCH (default main), WEBSITE_FILE (default src/data/content-studio.json).
    Not connected: the export is only kept in .data/site-export.json.
-   Prototype only: the real CMS checks the signed-in user on the server. */
+   Only signed-in people who can change content may send an export. */
 'use strict';
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const Live = require('./server/live');
+const Mail = require('./server/mail');
+const { createStudio } = require('./server/studio');
 
 const ROOT = __dirname;
 const PORT = Number(process.argv[2] || process.env.PORT || 5173);
-const HOST = '127.0.0.1';
+const HOST = process.env.HOST || '127.0.0.1';
+const LOOPBACK = /^(127\.0\.0\.1|::1|localhost)$/.test(HOST);
+const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+const HTTPS = /^https:\/\//.test(PUBLIC_URL);
+const ORIGIN_SECRET = process.env.ORIGIN_SECRET || '';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -36,6 +60,7 @@ const SECURITY = {
   'X-Robots-Tag': 'noindex, nofollow',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  ...(HTTPS ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
 };
 
 const send = (res, code, body, headers = {}) => {
@@ -125,9 +150,51 @@ const readBody = (req) => new Promise((resolve, reject) => {
   req.on('error', reject);
 });
 
+/* ---------------- the shared studio ---------------- */
+const live = Live.open(path.join(DATA, 'studio.sqlite'));
+const mailCfg = Mail.config();
+const studio = createStudio({
+  live,
+  publicUrl: PUBLIC_URL,
+  owner: { email: (process.env.OWNER_EMAIL || 'yogeshwaran.n@shriramcredit.in').toLowerCase(), name: process.env.OWNER_NAME || 'Yogeshwaran N' },
+  joinDomains: String(process.env.JOIN_EMAIL_DOMAINS ?? 'shriramcredit.in').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean),
+  mailCfg,
+  // only for testing on this computer: no email, so the code shows on screen
+  devCodes: LOOPBACK && !PUBLIC_URL && process.env.NODE_ENV !== 'production',
+  secureCookie: HTTPS,
+});
+const allowedOrigin = (req) => (PUBLIC_URL ? new URL(PUBLIC_URL).origin : `http://${req.headers.host}`);
+const PROXIED = !!ORIGIN_SECRET || process.env.TRUST_PROXY === '1';
+const clientIp = (req) => (PROXIED ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '') || req.socket.remoteAddress || '';
+const sameSecret = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+/* A copy of the database every day; the last 14 are kept. */
+const BACKUPS = path.join(DATA, 'backups');
+function backupNow() {
+  try {
+    fs.mkdirSync(BACKUPS, { recursive: true });
+    const day = new Date().toISOString().slice(0, 10);
+    const to = path.join(BACKUPS, `studio-${day}.sqlite`);
+    if (fs.existsSync(to)) return;
+    live.backup(to);
+    fs.readdirSync(BACKUPS).filter((f) => /^studio-\d{4}-\d{2}-\d{2}\.sqlite$/.test(f)).sort().slice(0, -14).forEach((f) => fs.unlinkSync(path.join(BACKUPS, f)));
+    console.log(`Backup saved: ${to}`);
+  } catch (e) { console.error(`Backup failed: ${e.message}`); }
+}
+setTimeout(backupNow, 60 * 1000).unref();
+setInterval(backupNow, 3600 * 1000).unref();
+
 async function api(req, res, rel) {
   // the CMS page's own calls only: same origin, with the CMS's marker header
   if (req.headers['x-content-studio'] !== '1') return json(res, rel.startsWith('/api/website/') ? 403 : 404, { error: rel.startsWith('/api/website/') ? 'Not allowed' : 'Not found' });
+  // changes only from the studio's own page (a cross-site form or script can't send these)
+  if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin !== allowedOrigin(req)) return json(res, 403, { error: 'Only the Content Studio page can do this' });
+  if (await studio.handle(req, res, rel, { ip: clientIp(req) }, json)) return;
+  if (rel.startsWith('/api/website/')) {
+    const w = studio.who(req);
+    if (!w) return json(res, 401, { error: 'Your session has ended. Sign in again.' });
+    if (req.method !== 'GET' && w.u.roles.length === 1 && w.u.roles[0] === 'viewer') return json(res, 403, { error: 'View-only people can’t send content to the website' });
+  }
   if (rel === '/api/website/status') {
     if (req.method !== 'GET') return json(res, 405, { error: 'GET only' }, { Allow: 'GET' });
     const saved = loadSaved();
@@ -138,7 +205,6 @@ async function api(req, res, rel) {
   }
   if (rel === '/api/website/export') {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST only' }, { Allow: 'POST' });
-    if (req.headers.origin !== `http://${req.headers.host}`) return json(res, 403, { error: 'Only the CMS page can send an export' });
     if (!/^application\/json\b/.test(req.headers['content-type'] || '')) return json(res, 415, { error: 'Send JSON' });
     let body;
     try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.message === 'too large' ? 413 : 400, { error: e.message === 'too large' ? 'The export is larger than 5 MB' : 'Not valid JSON' }); }
@@ -158,26 +224,43 @@ async function api(req, res, rel) {
   return json(res, 404, { error: 'Not found' });
 }
 
-http.createServer((req, res) => {
+/* The page tells the studio it is served by a Content Studio server, so the studio uses the
+   shared data (and says so if the server can't be reached) instead of this browser's own copy. */
+const INDEX = path.join(ROOT, 'index.html');
+const indexHtml = () => fs.readFileSync(INDEX, 'utf8').replace('</head>', '  <meta name="content-studio" content="live">\n</head>');
+
+const server = http.createServer((req, res) => {
   let rel;
   try { rel = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); } catch (e) { return send(res, 400, 'Bad request'); }
   if (rel.includes('\0')) return send(res, 400, 'Bad request');
-  if (rel.startsWith('/api/')) return api(req, res, rel).catch((e) => { console.error(e); json(res, 500, { error: 'Server error' }); });
+  if (rel === '/healthz') return send(res, 200, 'ok', { 'Cache-Control': 'no-store' });
+  // behind CloudFront, only CloudFront may call in
+  if (ORIGIN_SECRET && !sameSecret(req.headers['x-origin-verify'], ORIGIN_SECRET)) return send(res, 403, 'Forbidden');
+  if (rel.startsWith('/api/')) return api(req, res, rel).catch((e) => { console.error(e); if (!res.headersSent) json(res, 500, { error: 'Server error' }); });
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed', { Allow: 'GET, HEAD' });
-  // nothing under a dot-folder or dot-file is ever served (.data holds the last export)
-  if (rel.split('/').some((seg) => seg.startsWith('.'))) return send(res, 404, 'Not found');
-  if (rel.endsWith('/')) rel += 'index.html';
+  // only the page and what it loads: never the server's code, the database, tests or notes
+  if (rel === '/' || rel === '/index.html') {
+    const html = indexHtml();
+    res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Content-Length': Buffer.byteLength(html), 'Cache-Control': 'no-cache', ...SECURITY });
+    return res.end(req.method === 'HEAD' ? undefined : html);
+  }
+  if (!rel.startsWith('/assets/') || rel.split('/').some((seg) => seg.startsWith('.'))) return send(res, 404, 'Not found');
   const file = path.normalize(path.join(ROOT, rel));
-  if (!file.startsWith(ROOT + path.sep)) return send(res, 403, 'Forbidden');
-  if (path.basename(file).startsWith('.') || file === __filename) return send(res, 404, 'Not found');
+  if (!file.startsWith(path.join(ROOT, 'assets') + path.sep)) return send(res, 403, 'Forbidden');
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return send(res, 404, 'Not found');
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-cache', ...SECURITY });
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(file).pipe(res);
   });
-}).listen(PORT, HOST, () => {
-  console.log(`Shriram Credit CMS prototype running at http://localhost:${PORT}/`);
-  console.log(REPO.configured ? `Website hand-off: each publish is committed to ${REPO.name} (${REPO.branch}, ${REPO.file}).` : 'Website hand-off: no website repository connected (set WEBSITE_REPO and WEBSITE_TOKEN); exports are kept in .data/site-export.json.');
-  console.log('Press Ctrl+C to stop.');
 });
+server.listen(PORT, HOST, () => {
+  console.log(`Shriram Credit Content Studio running at ${PUBLIC_URL || `http://localhost:${PORT}/`}${PUBLIC_URL ? ` (listening on ${HOST}:${PORT})` : ''}`);
+  console.log(`Shared studio data: ${live.file}`);
+  console.log(mailCfg.configured ? `Sign-in codes are emailed from ${mailCfg.from} via ${mailCfg.host}.` : LOOPBACK && !HTTPS ? 'Email is not set up: sign-in codes show on screen (this computer only).' : 'WARNING: email is not set up (SMTP_USER, SMTP_PASS), so no one can get a sign-in code.');
+  console.log(REPO.configured ? `Website hand-off: each publish is committed to ${REPO.name} (${REPO.branch}, ${REPO.file}).` : 'Website hand-off: no website repository connected (set WEBSITE_REPO and WEBSITE_TOKEN); exports are kept in .data/site-export.json.');
+  if (process.stdout.isTTY) console.log('Press Ctrl+C to stop.');
+});
+const stop = () => { server.close(); try { live.close(); } catch (e) { /* closing */ } process.exit(0); };
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
