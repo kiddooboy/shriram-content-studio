@@ -2,7 +2,7 @@
 
 A working prototype of the content management system described in **CMS_MVP_Scope_10.12.2026.pdf** (CMS-001 to CMS-057).
 
-It runs entirely in the browser and has no backend. Content is seeded from the current www.shriramcredit.in structure: 14 pages, 8 live articles and a handful of drafts in different workflow states. Use it to agree screens, workflow and rules before the real build starts.
+Run by `server.js`, it is one shared studio: everyone signs in with a code emailed to their work email and works on the same content, kept in one database on the server. Opened as a plain file, it falls back to a single-browser copy for trying things out. Content is seeded from the current www.shriramcredit.in structure: 14 pages, 8 live articles and a handful of drafts in different workflow states. Use it to agree screens, workflow and rules before the real build starts.
 
 The layout follows the classic WordPress admin:
 - a top admin bar;
@@ -21,19 +21,30 @@ The media library is seeded with the site's real photography and illustrations. 
 
 ## Open it
 
-**Online:** https://kiddooboy.github.io/shriram-content-studio/ (GitHub Pages). It's the same prototype: the administrator signs in with their work email (see below). Everything stays in your own browser, nothing is sent anywhere, and no SMS goes out. Hosted there, there's no website hand-off server, so **Settings → Website hand-off** offers the export as a download.
+**Online:** **https://52.66.153.252/**, the shared studio on its own server (AWS EC2, Mumbai). The old address, https://kiddooboy.github.io/shriram-content-studio/, says where it moved; the old single-browser copy stays at its `old/` page, so anything a browser kept from it can be downloaded as a backup and restored in the shared studio (**Settings → Restore from Backup**; uploaded images are not in a backup).
 
-**Option 1: just open the file.** Double-click `index.html` and it opens in Chrome or Edge.
-
-**Option 2: local server (recommended).** This gives the page a real address, so clipboard copy works and security headers are sent.
+**On your computer:**
 
 ```
 node server.js
+node --test test/        the shared-studio tests (server, sign-in, requests, permissions, saving)
 ```
 
-Then open **http://localhost:5173/**. The server needs Node 18 or later, has no dependencies, and listens on this computer only.
+Then open **http://localhost:5173/**. The server needs Node 22.13 or later and has no dependencies. Its data is in `.data/` (never committed). With no email set up and no `PUBLIC_URL`, it listens on this computer only and shows each sign-in code on screen.
 
-Data is saved in this browser's storage, so it persists between visits. To start again, sign in as the administrator and use **Settings → Reset Demo Data**. A reset keeps the sample content and the administrator account, and nobody else.
+Double-clicking `index.html` opens the single-browser copy instead: data stays in that browser, and **Settings → Reset Demo Data** starts it again.
+
+### Running the shared studio
+
+Everything for the server is in `deploy/`. Settings and secrets are only on the server, in `/etc/content-studio/env` (root only); none are in this repository.
+
+| Step | Command |
+|---|---|
+| Once: Node, Caddy (HTTPS, renews its own certificate), the service and its folders | `sudo bash deploy/setup-server.sh <host name or IP address>` on the server |
+| Put the committed code live (keeps the last five releases) | `deploy/deploy.sh <ssh key> <server address>` from this repository |
+| Set the Gmail account that emails sign-in codes (tests it before saving) | `sudo bash /opt/content-studio/current/deploy/set-mail.sh` on the server |
+
+The database is `/var/lib/content-studio/studio.sqlite`; a copy is made every day in `backups/` next to it and the last 14 are kept. Logs: `journalctl -u content-studio`. The office firewall blocks addresses under sslip.io and nip.io ("Dynamic DNS"), so use the IP address or a company subdomain.
 
 ---
 
@@ -45,15 +56,12 @@ Content Studio has one administrator: **Yogeshwaran N** (`yogeshwaran.n@shriramc
 
 Everyone else gets in only through the administrator:
 
-- **Request access.** On the sign-in page, enter your name, work email, mobile number and team, check the details, and verify the mobile number with a code. That sends a request. It gives **no access** until the administrator approves it.
-- **Added by the administrator.** The administrator can also add someone directly with **Team & Access → Add Person**.
+- **Request access.** On the sign-in page, enter your name, work email (`@shriramcredit.in` only), mobile number and team, check the details, and verify the work email with the code emailed to it. That sends a request: every administrator sees it at once on **Team & Access** and in their notifications, and gets an email. It gives **no access** until an administrator approves it; the person is emailed when it is approved or declined.
+- **Added by the administrator.** The administrator can also add someone directly with **Team & Access → Add Person**; they are emailed that they can sign in.
 
-Ways to sign in:
+**Signing in.** Enter a work email or mobile number; a 6-digit code is emailed to the account's work email. A code lasts 5 minutes; you can ask for a new one after 30 seconds, and five wrong attempts lock that code. The server makes and checks the codes (stored hashed), and a sign-in lasts 12 hours. Disabling or removing someone signs them out everywhere at once.
 
-- **One-time code.** Enter a work email or mobile number. The 6-digit code goes to the registered mobile or, for an account with no mobile (such as the administrator's, until they add one), to the work email.
-- **Continue with Microsoft or Google.** These stand in for company single sign-on: choose your account from the list. The real build keeps only the work-account provider company IT uses.
-
-No SMS or email is sent in the prototype: the code appears on screen in a yellow note. A code lasts 5 minutes; you can ask for a new one after 30 seconds, and five wrong attempts lock that code.
+The single-browser copy (opened as a file) still simulates sign-in: the code shows on screen, and *Continue with Microsoft or Google* stands in for company single sign-on.
 
 ### Team & Access (administrator only)
 
@@ -198,14 +206,13 @@ Nothing calls into Content Studio from outside, and the website needs no new sec
 
 | In the prototype | In the real build |
 |---|---|
-| Sign-in picks an account from a list, or checks a one-time code in the browser; accounts are kept per browser | Company SSO (for example OIDC/SAML through the identity provider IT chooses) plus MFA. If mobile codes stay, the server creates, stores (hashed) and checks them, and limits attempts per number and per network address |
-| One-time codes are shown on screen; no SMS is sent | An SMS provider with a registered sender ID and message template (DLT registration, as Indian telecom rules require) |
-| Anyone can ask to join; nothing is granted until the administrator approves | Account creation limited to company email domains or to people HR lists, with the email address confirmed too |
-| Data is kept in browser storage; media in IndexedDB | A CMS database and API; media in object storage |
+| Shared studio: the server makes, emails (from a Gmail account) and checks one-time codes, limits attempts, and keeps accounts in its database. Only `@shriramcredit.in` emails can ask to join | Company SSO (for example OIDC/SAML through the identity provider IT chooses) plus MFA, and a company mail service instead of Gmail |
+| No SMS is sent; codes go by email | If mobile codes are wanted: an SMS provider with a registered sender ID and message template (DLT registration, as Indian telecom rules require) |
+| One SQLite database and one server (`server/`), media files on its disk; the browser keeps a working copy and swaps changes every few seconds | A CMS database and API; media in object storage |
 | Publishing an **article** hands the export to this prototype's server, which commits it to the website repository when one is connected (see above). Pages and authors still only wait about 2 seconds and record success | The same hand-off from the CMS backend, then the CMS watches the website's `/version.json` (its `content` field) to confirm the export is live |
 | Preview links are generated but don't open | Signed, expiring preview URLs served by the website in preview mode |
-| Activity log entries are frozen in memory | Write-once log storage with the agreed retention period |
-| Backup is a JSON download | Scheduled database and media backups with tested restores against the agreed RPO/RTO |
+| The server never changes or deletes an activity log entry once written | Write-once log storage with the agreed retention period |
+| A copy of the database every day on the same server (14 kept), plus the JSON download | Scheduled database and media backups kept elsewhere, with tested restores against the agreed RPO/RTO |
 
 The business rules live in `assets/js/core/rules.js`:
 - workflow stages and allowed moves;
@@ -224,8 +231,12 @@ They are written so they can move to the backend and keep the same behaviour.
 ```
 cms/
 ├─ index.html                 entry page
-├─ server.js                  optional local server (no dependencies); also commits each publish to the website repo
-├─ .data/                     made by server.js: the last site export (never served)
+├─ server.js                  the web server (no dependencies); also commits each publish to the website repo
+├─ server/                    the shared studio: live.js (SQLite database), studio.js (sign-in, requests,
+│                             Team & Access, saving, media), mail.js (emails codes and decisions)
+├─ deploy/                    server setup, deploy and email scripts; systemd service; Caddy (HTTPS)
+├─ test/                      shared-studio tests: node --test test/
+├─ .data/                     made by server.js: the database, daily backups, the last site export (never served)
 └─ assets/
    ├─ css/cms.css             design system: light/dark, layout, components
    ├─ brand/                  official Shriram Credit logo, and the tab icon made from its mascot
