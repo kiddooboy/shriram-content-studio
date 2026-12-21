@@ -2,9 +2,8 @@
 # deploy/setup-server.sh puts the public host name in place of {SITE}.
 {SITE} {
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:8080 {
-		header_up X-Forwarded-For {remote_host}
-	}
+	# Caddy replaces any X-Forwarded-For a visitor sends with their real address.
+	reverse_proxy 127.0.0.1:8080
 	header -Server
 	request_body {
 		max_size 60MB
