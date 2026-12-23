@@ -11,8 +11,8 @@
   C.views.reviews = (el, { query }) => {
     const me = S.me();
     const everything = () => [...S.state.content, ...S.state.authors];
-    const kindLabel = (it) => (it.fullName !== undefined ? 'Author' : it.type === 'article' ? 'Article' : 'Page');
-    const kindIcon = (it) => (it.fullName !== undefined ? 'person' : it.type === 'article' ? 'doc' : 'pages');
+    const kindLabel = (it) => (it.fullName !== undefined ? 'Author' : it.type === 'article' ? 'Article' : it.type === 'product' ? 'Product page' : 'Page');
+    const kindIcon = (it) => (it.fullName !== undefined ? 'person' : it.type === 'article' ? 'doc' : it.type === 'product' ? 'product' : 'pages');
     const isMine = (it) => it.owner === me.id || it.submittedBy === me.id;
 
     const TABS = [
@@ -126,6 +126,15 @@
     S.save();
     UI.toast(`{{${key}}} is now ${v.value}. ${U.plural(live.length, 'live page')} updated.`, 'ok', 4500);
     C.app.renderTop();
+    // the website gets variables already filled in: send it the live articles and product pages again with the new value
+    const usedOnSite = S.state.content.some((c) => c.live && ['article', 'product'].includes(c.type) && R.varTokens(R.itemText(R.versionSnap(c, c.live.v) || c)).includes(key));
+    if (usedOnSite && C.website) C.website.push(`variable {{${key}}} changed: ${from} → ${v.value}`).then((r) => {
+      if (r.ok) { S.save(); return; }
+      S.log('Website hand-off failed', { kind: 'variable', id: key, title: v.name }, `The new value is not on the website yet: ${r.error}`);
+      S.notify({ text: `The website did not get the new value of {{${key}}}. Send it again from Settings → Website hand-off.`, link: '#/settings', kind: 'err', roles: ['publisher', 'admin'] });
+      S.save();
+      C.app.renderTop();
+    });
   };
   C.views.rejectVariable = async (key) => {
     const v = S.variable(key);

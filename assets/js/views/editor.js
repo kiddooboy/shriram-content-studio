@@ -434,7 +434,7 @@
             ${!item.id ? '<div class="small muted">Save the draft first, then submit it for review.</div>' : ''}
             ${primary.map((a) => `<button class="btn btn-${a.kind} btn-lg btn-block" data-act="${a.id}" ${a.disabled ? 'disabled' : ''}>${esc(a.label)}</button>`).join('')}
             ${others.length ? `<div class="row wrap">${others.map((a) => `<button class="btn btn-sm ${a.kind === 'danger' ? 'btn-danger' : ''} grow" data-act="${a.id}" ${a.disabled ? 'disabled' : ''}>${esc(a.label)}</button>`).join('')}</div>` : ''}
-            ${item.live && R.can('content.unpublish') && !item.schedule ? '<button class="btn btn-plain btn-sm" id="p-sched-down" style="justify-self:start">Schedule take-down…</button>' : ''}
+            ${item.live && R.can('content.unpublish') && !item.schedule && !fixedAddress ? '<button class="btn btn-plain btn-sm" id="p-sched-down" style="justify-self:start">Schedule take-down…</button>' : ''}
             ${why.length ? `<div class="tiny" style="color:var(--orange)">${esc(why.join(' '))}</div>` : ''}
             ${item.id && !acts.length && !readOnly && !locked ? `<div class="tiny muted">${item.status === 'published' ? 'Edit and save to start an update. The live version stays until the update is published.' : 'Save your changes. Other actions appear here when your role allows them.'}</div>` : ''}
           </div>`,

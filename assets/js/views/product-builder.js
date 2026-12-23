@@ -113,17 +113,17 @@
     /* ---------------- markup ---------------- */
     const dis = can ? '' : 'disabled';
     const tools = (path, i, n, { dup = true } = {}) => (can ? `
-      <button type="button" class="icon-btn sm" data-act="up" data-p="${path}" ${i === 0 ? 'disabled' : ''} title="Move up" aria-label="Move up">${UI.icon('up', 'sm')}</button>
-      <button type="button" class="icon-btn sm" data-act="down" data-p="${path}" ${i === n - 1 ? 'disabled' : ''} title="Move down" aria-label="Move down">${UI.icon('down', 'sm')}</button>
-      ${dup ? `<button type="button" class="icon-btn sm" data-act="dup" data-p="${path}" title="Duplicate" aria-label="Duplicate">${UI.icon('dup', 'sm')}</button>` : ''}
-      <button type="button" class="icon-btn sm" data-act="del" data-p="${path}" title="Remove" aria-label="Remove">${UI.icon('trash', 'sm')}</button>` : '');
+      <button type="button" class="icon-btn sm" data-act="up" data-p="${esc(path)}" ${i === 0 ? 'disabled' : ''} title="Move up" aria-label="Move up">${UI.icon('up', 'sm')}</button>
+      <button type="button" class="icon-btn sm" data-act="down" data-p="${esc(path)}" ${i === n - 1 ? 'disabled' : ''} title="Move down" aria-label="Move down">${UI.icon('down', 'sm')}</button>
+      ${dup ? `<button type="button" class="icon-btn sm" data-act="dup" data-p="${esc(path)}" title="Duplicate" aria-label="Duplicate">${UI.icon('dup', 'sm')}</button>` : ''}
+      <button type="button" class="icon-btn sm" data-act="del" data-p="${esc(path)}" title="Remove" aria-label="Remove">${UI.icon('trash', 'sm')}</button>` : '');
     const label = (f, extra = '') => `<label>${esc(f.label)}${f.req && !f.inferred && !['bool'].includes(f.kind) ? ' <span class="req">*</span>' : ''}${extra}</label>`;
     const help = (f) => (f.help ? `<div class="hint">${esc(f.help)}</div>` : '');
 
     function card(path, { icon, title, sub = '', chips = '', toolsHtml = '', body, cls = '' }) {
       const on = open.has(path);
       return `<div class="pb-card ${on ? 'open' : ''} ${sel === path ? 'sel' : ''} ${cls}" data-card="${path}">
-        <div class="pb-head" data-act="toggle" data-p="${path}">
+        <div class="pb-head" data-act="toggle" data-p="${esc(path)}">
           <span class="bico">${UI.icon(icon, 'sm')}</span>
           <div class="pb-ht"><div class="bt">${title}${chips}</div><div class="bs">${sub ? esc(sub) : '<span class="muted">Empty</span>'}</div></div>
           <div class="tools">${toolsHtml}<span class="icon-btn sm" aria-hidden="true">${UI.icon(on ? 'chevU' : 'chevD', 'sm')}</span></div>
@@ -150,16 +150,16 @@
       const f = fits(f0, v) ? f0 : infer(f0.key, v) || f0;
       const fp = kj(path, f.key);
       specs[fp] = f;
-      const attr = (k) => `data-p="${fp}" data-k="${k}" ${dis}`;
+      const attr = (k) => `data-p="${esc(fp)}" data-k="${k}" ${dis}`;
       switch (f.kind) {
         case 'text': case 'photoName':
           return `<div class="field">${label(f)}<input class="input" ${attr('text')} value="${esc(v ?? '')}" ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''} ${f.kind === 'photoName' ? 'list="pb-photos"' : ''}>${help(f)}</div>`;
         case 'long':
           return `<div class="field">${label(f)}<textarea class="textarea pb-ta" rows="2" ${attr('text')}>${esc(v ?? '')}</textarea>${help(f)}</div>`;
         case 'num':
-          return `<div class="field">${label(f)}<input class="input pb-num" type="number" step="any" ${attr('num')} value="${v ?? ''}">${help(f)}</div>`;
+          return `<div class="field">${label(f)}<input class="input pb-num" type="number" step="any" ${attr('num')} value="${esc(v ?? '')}">${help(f)}</div>`;
         case 'bool':
-          return `<div class="switch-row"><div><div class="t">${esc(f.label)}</div>${f.help ? `<div class="d">${esc(f.help)}</div>` : ''}</div>${UI.toggle(`data-p="${fp}" data-k="bool"`, !!v, !can)}</div>`;
+          return `<div class="switch-row"><div><div class="t">${esc(f.label)}</div>${f.help ? `<div class="d">${esc(f.help)}</div>` : ''}</div>${UI.toggle(`data-p="${esc(fp)}" data-k="bool"`, !!v, !can)}</div>`;
         case 'enum': {
           const opts = f.options.slice();
           if (!f.req && !opts.some((o) => o[0] === '')) opts.unshift(['', '—']);
@@ -180,10 +180,10 @@
           const locked = f.kind === 'pagekey' ? keyLocked() : fp === 'apply.id' ? !!(lp && lp.apply && lp.apply.id === v) : !!obj.id && liveIds().has(obj.id);
           const pre = f.kind === 'pagekey' ? '' : `#${page().slug || 'key'}-`;
           if (locked) return `<div class="field">${label(f)}<div class="pb-lock">${UI.icon('lock', 'xs')}<code>${esc(pre)}${esc(v)}</code><span class="small muted">Fixed: it is live on the website.</span></div>${help(f)}</div>`;
-          return `<div class="field">${label(f)}<div class="input-group">${pre ? `<span class="addon">${esc(pre)}</span>` : ''}<input class="input" data-p="${fp}" data-k="${f.kind}" value="${esc(v ?? '')}" ${dis}></div>${help(f)}</div>`;
+          return `<div class="field">${label(f)}<div class="input-group">${pre ? `<span class="addon">${esc(pre)}</span>` : ''}<input class="input" data-p="${esc(fp)}" data-k="${f.kind}" value="${esc(v ?? '')}" ${dis}></div>${help(f)}</div>`;
         }
         case 'textlist':
-          return Array.isArray(v) ? lines(f, v, fp) : `<div class="field">${label(f)}<input class="input" ${attr('text')} value="${esc(v ?? '')}">${can && v ? `<button type="button" class="btn btn-plain btn-sm" data-act="to-list" data-p="${fp}">Highlight more than one phrase</button>` : ''}${help(f)}</div>`;
+          return Array.isArray(v) ? lines(f, v, fp) : `<div class="field">${label(f)}<input class="input" ${attr('text')} value="${esc(v ?? '')}">${can && v ? `<button type="button" class="btn btn-plain btn-sm" data-act="to-list" data-p="${esc(fp)}">Highlight more than one phrase</button>` : ''}${help(f)}</div>`;
         case 'lines': case 'icons':
           return lines(f, v, fp);
         case 'items':
@@ -195,7 +195,7 @@
         case 'group':
           return group(f, v, fp);
         case 'map':
-          return `<div class="field">${label(f)}<div class="pb-map">${Object.keys(v || {}).map((k) => { specs[kj(fp, k)] = { kind: 'text', req: true }; return `<div class="pb-kv"><code>${esc(k)}</code><textarea class="textarea pb-ta" rows="1" data-p="${kj(fp, k)}" data-k="text" ${dis}>${esc(v[k])}</textarea></div>`; }).join('') || '<div class="small muted">None</div>'}</div>${help(f)}</div>`;
+          return `<div class="field">${label(f)}<div class="pb-map">${Object.keys(v || {}).map((k) => { specs[kj(fp, k)] = { kind: 'text', req: true }; return `<div class="pb-kv"><code>${esc(k)}</code><textarea class="textarea pb-ta" rows="1" data-p="${esc(kj(fp, k))}" data-k="text" ${dis}>${esc(v[k])}</textarea></div>`; }).join('') || '<div class="small muted">None</div>'}</div>${help(f)}</div>`;
         case 'blocks':
           return blockList(f, v, fp);
         default:
@@ -208,8 +208,8 @@
       const icons = f.kind === 'icons';
       const n = list.length;
       return `<div class="field pb-lines">${label(f, n ? ` <span class="role-chip">${n}</span>` : '')}
-        ${list.map((x, i) => { specs[kj(fp, i)] = { kind: 'text', req: true }; const bad = icons && x && !P().icons().has(x); return `<div class="pb-line"><span class="pb-n">${i + 1}</span>${icons || f.columns ? `<input class="input ${bad ? 'invalid' : ''}" ${icons ? 'list="pb-icons"' : ''} data-p="${kj(fp, i)}" data-k="text" value="${esc(x)}" ${dis}>` : `<textarea class="textarea pb-ta" rows="1" data-p="${kj(fp, i)}" data-k="text" ${dis}>${esc(x)}</textarea>`}<span class="pb-tools">${tools(kj(fp, i), i, n, { dup: false })}</span></div>`; }).join('')}
-        ${can ? `<button type="button" class="btn btn-sm btn-ghost" data-act="line-add" data-p="${fp}">${UI.icon('plus', 'sm')}Add ${esc((f.item || 'item').toLowerCase())}</button>` : ''}${help(f)}</div>`;
+        ${list.map((x, i) => { specs[kj(fp, i)] = { kind: 'text', req: true }; const bad = icons && x && !P().icons().has(x); return `<div class="pb-line"><span class="pb-n">${i + 1}</span>${icons || f.columns ? `<input class="input ${bad ? 'invalid' : ''}" ${icons ? 'list="pb-icons"' : ''} data-p="${esc(kj(fp, i))}" data-k="text" value="${esc(x)}" ${dis}>` : `<textarea class="textarea pb-ta" rows="1" data-p="${esc(kj(fp, i))}" data-k="text" ${dis}>${esc(x)}</textarea>`}<span class="pb-tools">${tools(kj(fp, i), i, n, { dup: false })}</span></div>`; }).join('')}
+        ${can ? `<button type="button" class="btn btn-sm btn-ghost" data-act="line-add" data-p="${esc(fp)}">${UI.icon('plus', 'sm')}Add ${esc((f.item || 'item').toLowerCase())}</button>` : ''}${help(f)}</div>`;
     }
 
     function itemList(f, v, fp) {
@@ -219,11 +219,11 @@
         ${list.map((x, i) => {
           const ip = kj(fp, i);
           const body = typeof x === 'string'
-            ? (specs[ip] = { kind: 'text', req: true }, `<textarea class="textarea pb-ta" rows="2" data-p="${ip}" data-k="text" ${dis}>${esc(x)}</textarea>${can && f.step ? `<button type="button" class="btn btn-plain btn-sm" data-act="step-title" data-p="${ip}">Give this step a title</button>` : ''}`)
+            ? (specs[ip] = { kind: 'text', req: true }, `<textarea class="textarea pb-ta" rows="2" data-p="${esc(ip)}" data-k="text" ${dis}>${esc(x)}</textarea>${can && f.step ? `<button type="button" class="btn btn-plain btn-sm" data-act="step-title" data-p="${esc(ip)}">Give this step a title</button>` : ''}`)
             : isObj(x) ? form(f.fields || [], x, ip) : '';
           return `<div class="pb-item" data-item="${ip}"><div class="pb-item-head"><b>${esc(f.item || 'Item')} ${i + 1}</b><span class="bs">${esc(oneLine(summaryOf(x), 70))}</span><span class="grow"></span>${tools(ip, i, n)}</div><div class="pb-item-body">${body}</div></div>`;
         }).join('')}
-        ${can ? `<button type="button" class="btn btn-sm btn-ghost" data-act="item-add" data-p="${fp}">${UI.icon('plus', 'sm')}Add ${esc((f.item || 'item').toLowerCase())}</button>` : ''}${help(f)}</div>`;
+        ${can ? `<button type="button" class="btn btn-sm btn-ghost" data-act="item-add" data-p="${esc(fp)}">${UI.icon('plus', 'sm')}Add ${esc((f.item || 'item').toLowerCase())}</button>` : ''}${help(f)}</div>`;
     }
 
     function rows(f, v, fp, obj) {
@@ -234,24 +234,24 @@
       return `<div class="field pb-rows">${label(f, ` <span class="role-chip">${n}</span>`)}
         <div class="pb-grid" style="--cols:${cols}">
           ${head ? `<div class="pb-grow head"><span class="pb-n"></span>${head.map((h) => `<span class="pb-colh">${esc(oneLine(h, 40)) || '<span class="muted">(no heading)</span>'}</span>`).join('')}<span></span></div>` : ''}
-          ${list.map((r, i) => { const rp = kj(fp, i); return `<div class="pb-grow"><span class="pb-n">${i + 1}</span>${(Array.isArray(r) ? r : []).map((c, j) => { specs[kj(rp, j)] = { kind: 'text', req: true }; return `<textarea class="textarea pb-ta" rows="1" data-p="${kj(rp, j)}" data-k="text" ${dis}>${esc(c)}</textarea>`; }).join('')}<span class="pb-tools">${tools(rp, i, n)}</span></div>`; }).join('')}
+          ${list.map((r, i) => { const rp = kj(fp, i); return `<div class="pb-grow"><span class="pb-n">${i + 1}</span>${(Array.isArray(r) ? r : []).map((c, j) => { specs[kj(rp, j)] = { kind: 'text', req: true }; return `<textarea class="textarea pb-ta" rows="1" data-p="${esc(kj(rp, j))}" data-k="text" ${dis}>${esc(c)}</textarea>`; }).join('')}<span class="pb-tools">${tools(rp, i, n)}</span></div>`; }).join('')}
         </div>
-        ${can ? `<div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn btn-sm btn-ghost" data-act="row-add" data-p="${fp}" data-cols="${cols}">${UI.icon('plus', 'sm')}Add row</button>${f.key === 'rows' && Array.isArray(obj.head) && obj.type === 'table' ? `<button type="button" class="btn btn-sm btn-ghost" data-act="col-add" data-p="${up(fp)}">${UI.icon('plus', 'sm')}Add column</button>` : ''}</div>` : ''}${help(f)}</div>`;
+        ${can ? `<div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn btn-sm btn-ghost" data-act="row-add" data-p="${esc(fp)}" data-cols="${cols}">${UI.icon('plus', 'sm')}Add row</button>${f.key === 'rows' && Array.isArray(obj.head) && obj.type === 'table' ? `<button type="button" class="btn btn-sm btn-ghost" data-act="col-add" data-p="${esc(up(fp))}">${UI.icon('plus', 'sm')}Add column</button>` : ''}</div>` : ''}${help(f)}</div>`;
     }
 
     function tuple(f, v, fp) {
       if (!Array.isArray(v)) {
-        return `<div class="field">${label(f)}${can && f.add ? `<button type="button" class="btn btn-sm btn-ghost" data-act="group-add" data-p="${fp}">${UI.icon('plus', 'sm')}Add</button>` : '<div class="small muted">None</div>'}</div>`;
+        return `<div class="field">${label(f)}${can && f.add ? `<button type="button" class="btn btn-sm btn-ghost" data-act="group-add" data-p="${esc(fp)}">${UI.icon('plus', 'sm')}Add</button>` : '<div class="small muted">None</div>'}</div>`;
       }
       const labels = f.labels || v.map((_, j) => `Entry ${j + 1}`);
-      return `<div class="field">${label(f)}<div class="pb-tuple" style="--cols:${labels.length}">${labels.map((l, j) => { specs[kj(fp, j)] = { kind: 'text', req: j === 0 || !/optional/i.test(l) }; return `<div><div class="hint">${esc(l)}</div><textarea class="textarea pb-ta" rows="1" data-p="${kj(fp, j)}" data-k="cell" ${dis}>${esc(v[j] ?? '')}</textarea></div>`; }).join('')}</div>${can && !f.req ? `<button type="button" class="btn btn-plain btn-sm" data-act="group-del" data-p="${fp}">Remove</button>` : ''}${help(f)}</div>`;
+      return `<div class="field">${label(f)}<div class="pb-tuple" style="--cols:${labels.length}">${labels.map((l, j) => { specs[kj(fp, j)] = { kind: 'text', req: j === 0 || !/optional/i.test(l) }; return `<div><div class="hint">${esc(l)}</div><textarea class="textarea pb-ta" rows="1" data-p="${esc(kj(fp, j))}" data-k="cell" ${dis}>${esc(v[j] ?? '')}</textarea></div>`; }).join('')}</div>${can && !f.req ? `<button type="button" class="btn btn-plain btn-sm" data-act="group-del" data-p="${esc(fp)}">Remove</button>` : ''}${help(f)}</div>`;
     }
 
     function group(f, v, fp) {
       if (!isObj(v)) {
-        return `<div class="field pb-add-group">${label(f)}${can ? `<button type="button" class="btn btn-sm btn-ghost" data-act="group-add" data-p="${fp}">${UI.icon('plus', 'sm')}Add ${esc(f.label.toLowerCase())}</button>` : '<div class="small muted">None</div>'}${help(f)}</div>`;
+        return `<div class="field pb-add-group">${label(f)}${can ? `<button type="button" class="btn btn-sm btn-ghost" data-act="group-add" data-p="${esc(fp)}">${UI.icon('plus', 'sm')}Add ${esc(f.label.toLowerCase())}</button>` : '<div class="small muted">None</div>'}${help(f)}</div>`;
       }
-      return `<fieldset class="pb-group"><legend>${esc(f.label)}${can && !f.req ? ` <button type="button" class="btn btn-plain btn-sm" data-act="group-del" data-p="${fp}">Remove</button>` : ''}</legend>${help(f)}${form(f.fields || [], v, fp)}</fieldset>`;
+      return `<fieldset class="pb-group"><legend>${esc(f.label)}${can && !f.req ? ` <button type="button" class="btn btn-plain btn-sm" data-act="group-del" data-p="${esc(fp)}">Remove</button>` : ''}</legend>${help(f)}${form(f.fields || [], v, fp)}</fieldset>`;
     }
 
     function blockCard(b, bp, i, n) {
@@ -268,7 +268,7 @@
       const list = Array.isArray(v) ? v : [];
       return `<div class="field pb-blocks-f">${label(f, list.length ? ` <span class="role-chip">${list.length}</span>` : '')}${help(f)}
         <div class="pb-blocks">${list.map((b, i) => blockCard(b, kj(fp, i), i, list.length)).join('')}
-        ${can ? `<button type="button" class="add-block" data-act="block-add" data-p="${fp}">${UI.icon('plus', 'sm')}Add a block</button>` : list.length ? '' : '<div class="small muted">None</div>'}</div></div>`;
+        ${can ? `<button type="button" class="add-block" data-act="block-add" data-p="${esc(fp)}">${UI.icon('plus', 'sm')}Add a block</button>` : list.length ? '' : '<div class="small muted">None</div>'}</div></div>`;
     }
 
     function sectionCard(s, i, n) {

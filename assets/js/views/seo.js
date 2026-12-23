@@ -108,7 +108,7 @@
       S.state.redirects.unshift(r);
       S.log('Created redirect', { kind: 'redirect', id: r.id, title: from }, `${type} → ${to}`);
       S.save();
-      UI.toast('Redirect added. It takes effect on the website straight away.', 'ok');
+      UI.toast('Redirect added. Content Studio does not send redirects to the website yet, so ask the website team to add it there too.', 'ok', 6000);
       redirects(el, head);
     };
     el.querySelectorAll('[data-del]').forEach((b) => {

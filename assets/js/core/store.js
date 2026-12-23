@@ -645,13 +645,17 @@
   function wentOffline(e) {
     if (!e.offline || LIVE.offline) return;
     LIVE.offline = true;
+    connectionChanged();
     if (C.ui) C.ui.toast('You’re offline. Your changes are kept on this page and sent when the connection is back.', 'warn', 6000);
   }
   function backOnline() {
     if (!LIVE.offline) return;
     LIVE.offline = false;
+    connectionChanged();
     if (C.ui) C.ui.toast('Back online. Your changes are saved.', 'ok');
   }
+  // the top bar shows an Offline chip while the server cannot be reached
+  function connectionChanged() { try { window.dispatchEvent(new Event('cs-connection')); } catch (e) { /* no page to tell */ } }
 
   const remoteListeners = [];
   S.onRemote = (fn) => remoteListeners.push(fn);

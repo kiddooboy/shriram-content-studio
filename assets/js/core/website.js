@@ -138,7 +138,12 @@
     const m = it.imageId ? S().media(it.imageId) : null;
     return { m, path: (m && m.sitePath) || null, alt: R().renderVars(it.imageAlt != null && it.imageAlt !== '' ? it.imageAlt : (m && m.alt) || '').trim() };
   };
+  /* While a publish is being sent, that item counts as live at the version being sent (R.publish in core/rules.js).
+     Only the export sees this: the item itself changes once the website has the update. */
+  let pendingLive = null;
+  W.asLive = (c) => (pendingLive && c && pendingLive.id === c.id ? Object.assign({}, c, { live: pendingLive.live }) : c);
   W.liveArticles = () => S().state.content
+    .map(W.asLive)
     .filter((c) => c.type === 'article' && c.live)
     .map((c) => ({ c, s: R().versionSnap(c, c.live.v) || c }));
   const otherFeatured = (it) => W.liveArticles().filter(({ c, s }) => c.id !== it.id && (s.listing || {}).featured).length;
@@ -230,9 +235,12 @@
   /* ---------------- hand-off to the server ---------------- */
   /* The server commits the export into the website repository, which starts the
      website build. -> { ok, skipped?, exportId?, website?: { configured, commit?, url?, unchanged? }, error? } */
-  W.push = async (reason) => {
+  W.push = async (reason, { pending = null } = {}) => {
     if (!W.served()) return { ok: true, skipped: true };
-    const { data, errors, notes } = W.buildExport();
+    pendingLive = pending && pending.id && pending.live ? pending : null;
+    let built;
+    try { built = W.buildExport(); } finally { pendingLive = null; }
+    const { data, errors, notes } = built;
     try {
       const res = await fetch('api/website/export', {
         method: 'POST',

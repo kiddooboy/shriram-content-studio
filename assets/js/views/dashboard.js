@@ -17,7 +17,7 @@
     const viewOnly = !isAdmin && me.roles.every((r) => r === 'viewer');
     const isAuthor = (x) => x.fullName !== undefined;
     const nameOf = (x) => R.titleOf(x);
-    const kindIcon = (x) => (isAuthor(x) ? 'person' : x.type === 'article' ? 'doc' : 'pages');
+    const kindIcon = (x) => (isAuthor(x) ? 'person' : x.type === 'article' ? 'doc' : x.type === 'product' ? 'product' : 'pages');
     const tz = st.settings.timezone;
     const now = new Date();
     const hour = +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: tz }).format(now);
@@ -59,8 +59,9 @@
       viewOnly && tile('In the works', all.filter((c) => ['draft', 'review', 'changes', 'approved'].includes(c.status)).length, 'Drafts, reviews and approvals', '#/content/article'),
     ].filter(Boolean);
     const livePages = live.filter((c) => c.type === 'page').length;
-    const liveArticles = live.length - livePages;
-    const liveTile = tile('Live on the website', live.length, live.length ? [liveArticles && U.plural(liveArticles, 'article'), livePages && U.plural(livePages, 'page')].filter(Boolean).join(' · ') : 'Nothing published yet', '#/content/article?status=live');
+    const liveProducts = live.filter((c) => c.type === 'product').length;
+    const liveArticles = live.filter((c) => c.type === 'article').length;
+    const liveTile = tile('Live on the website', live.length, live.length ? [liveArticles && U.plural(liveArticles, 'article'), liveProducts && U.plural(liveProducts, 'product page'), livePages && U.plural(livePages, 'page')].filter(Boolean).join(' · ') : 'Nothing published yet', '#/content/article?status=live');
     const weekTile = tile('Your activity this week', myWeek.length, myWeek.length ? `Last: ${U.esc(myWeek[0].action.toLowerCase())}` : 'Nothing yet', '#/activity');
     const tiles = [...core.slice(0, 5), liveTile];
     if (tiles.length < 6) tiles.push(weekTile);
@@ -135,6 +136,7 @@
             </dl>` })}
           ${UI.box({ title: 'At a glance', icon: 'grid', body: `<dl class="kv">
               <dt>${UI.icon('doc', 'sm')}Articles</dt><dd>${all.filter((c) => c.type === 'article').length}</dd>
+              <dt>${UI.icon('product', 'sm')}Product pages</dt><dd>${all.filter((c) => c.type === 'product').length}</dd>
               <dt>${UI.icon('pages', 'sm')}Pages</dt><dd>${all.filter((c) => c.type === 'page').length}</dd>
               <dt>${UI.icon('photo', 'sm')}Media files</dt><dd>${st.media.length}</dd>
               <dt>${UI.icon('person', 'sm')}Author profiles</dt><dd>${st.authors.filter((a) => a.live).length} live of ${st.authors.length}</dd>

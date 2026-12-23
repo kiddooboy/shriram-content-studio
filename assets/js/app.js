@@ -61,13 +61,15 @@
   function renderShell() {
     const root = document.getElementById('root');
     const collapsed = localStorage.getItem('sccl-cms-sb') === '1';
-    root.innerHTML = `<div class="app ${collapsed ? 'sb-collapsed' : ''}" id="app">
+    root.innerHTML = `<a class="skip-link" href="#view" id="skip-link">Skip to main content</a><div class="app ${collapsed ? 'sb-collapsed' : ''}" id="app">
       <header class="topbar" id="topbar"></header>
       <aside class="sidebar" id="sidebar" aria-label="Main menu"></aside>
       <main class="main" id="view" tabindex="-1"></main>
     </div>`;
     renderTop();
     renderNav();
+    // the skip link moves focus to the page itself, without changing the address
+    document.getElementById('skip-link').onclick = (e) => { e.preventDefault(); const v = document.getElementById('view'); v.focus(); v.scrollIntoView({ block: 'start' }); };
   }
 
   function renderTop() {
@@ -80,13 +82,14 @@
       <button class="icon-btn mobile-menu" id="mob" aria-label="Menu">${UI.icon('menu')}</button>
       <a class="brand" href="#/dashboard" aria-label="Shriram Credit Content Studio: dashboard"><img class="brand-logo" src="assets/brand/shriram-credit-logo.png" alt="Shriram Credit"><span class="brand-sep" aria-hidden="true"></span><span class="brand-name">Content Studio <b>CMS</b></span></a>
       <button class="env-badge ${st.env}" id="env-btn" title="Environment">${st.env === 'prod' ? 'Production' : 'UAT'}</button>
+      <span class="chip dot t-orange offline-chip" id="offline-chip" role="status" title="Your changes are kept on this page and sent when the connection is back" ${S.live && S.live.offline ? '' : 'hidden'}>Offline</span>
       <button class="search-trigger" id="search-btn">${UI.icon('search', 'sm')}<span>Search or jump to…</span><kbd>Ctrl K</kbd></button>
       <span class="spacer"></span>
       <div class="top-actions">
         <button class="btn btn-primary btn-sm" id="new-btn">${UI.icon('plus', 'sm')}<span class="new-lbl">New</span></button>
         <a class="icon-btn view-site" href="${U.esc(R.base())}" target="_blank" rel="noopener" title="View website">${UI.icon('ext')}</a>
         <button class="icon-btn" id="theme-btn" title="Appearance">${UI.icon(st.theme === 'dark' ? 'sun' : 'moon')}</button>
-        <button class="icon-btn badge-dot" id="bell-btn" ${n ? `data-count="${n > 9 ? '9+' : n}"` : ''} title="Notifications">${UI.icon('bell')}</button>
+        <button class="icon-btn badge-dot" id="bell-btn" ${n ? `data-count="${n > 9 ? '9+' : n}"` : ''} title="Notifications" aria-label="${n ? `Notifications, ${n} unread` : 'Notifications'}">${UI.icon('bell')}</button>
         <button class="user-btn" id="user-btn">${UI.avatar(me)}<span class="meta"><b>${U.esc(me.name)}</b><span>${me.roles.map(R.roleLabel).join(', ')}</span></span>${UI.icon('chevD', 'xs')}</button>
       </div>`;
     const $ = (id) => document.getElementById(id);
@@ -111,11 +114,14 @@
     ], { align: 'right', width: 220 });
     $('bell-btn').onclick = (e) => {
       const list = S.myNotifications().slice(0, 8);
+      const unread = (x) => !x.readBy.includes(me.id);
+      // opening one marks it read; unread ones stand out
+      const open = (x) => { if (unread(x)) { x.readBy.push(me.id); S.save(); renderTop(); } if (x.link) A.go(x.link); };
       UI.menu(e.currentTarget, [
-        { header: 'Notifications' },
-        ...(list.length ? list.map((x) => ({ label: U.truncate(x.text, 58), icon: { err: 'alert', warn: 'info', ok: 'check' }[x.kind] || 'bell', kbd: U.rel(x.at), onClick: () => { if (x.link) A.go(x.link); } })) : [{ header: 'You are all caught up', norm: true }]),
+        { header: n ? `Notifications · ${n} new` : 'Notifications' },
+        ...(list.length ? list.map((x) => ({ label: U.truncate(x.text, 58), title: x.text, unread: unread(x), icon: { err: 'alert', warn: 'info', ok: 'check' }[x.kind] || 'bell', kbd: U.rel(x.at), onClick: () => open(x) })) : [{ header: 'You are all caught up', norm: true }]),
         { divider: true },
-        { label: 'Mark all as read', icon: 'check', onClick: () => { S.myNotifications().forEach((x) => { if (!x.readBy.includes(me.id)) x.readBy.push(me.id); }); S.save(); renderTop(); } },
+        { label: 'Mark all as read', icon: 'check', disabled: !n, onClick: () => { S.myNotifications().forEach((x) => { if (!x.readBy.includes(me.id)) x.readBy.push(me.id); }); S.save(); renderTop(); } },
       ], { align: 'right', width: 380 });
     };
     $('user-btn').onclick = (e) => UI.menu(e.currentTarget, [
@@ -139,7 +145,7 @@
       const exact = subs.find((s) => s[1] === curHash);
       const isOn = (s) => (exact ? s === exact : s[1] === curHash.split('?')[0]);
       return `<div class="nav-item ${active ? 'active' : ''}">
-        <a class="nav-link" href="${n.href}" title="${n.label}">${UI.icon(n.icon)}<span class="lbl">${n.label}</span>${badge ? `<span class="nav-count">${badge}</span>` : ''}</a>
+        <a class="nav-link" href="${n.href}" title="${n.label}" ${active ? 'aria-current="page"' : ''}>${UI.icon(n.icon)}<span class="lbl">${n.label}</span>${badge ? `<span class="nav-count">${badge}</span>` : ''}</a>
         ${subs.length ? `<div class="nav-sub fly">${subs.map((s) => `<a href="${s[1]}" class="${isOn(s) ? 'on' : ''}">${s[0]}</a>`).join('')}</div>` : ''}
       </div>`;
     }).join('') + `<div class="sidebar-foot"><button class="collapse-btn" id="collapse-btn">${UI.icon('sidebar')}<span>Collapse menu</span></button></div>`;
@@ -215,7 +221,15 @@
       el.innerHTML = UI.empty('alert', 'Something went wrong', U.esc(err.message));
     }
     if (!query.has('keep')) window.scrollTo(0, 0);
+    setTitle();
   }
+  /* The browser tab names the screen, so several open tabs can be told apart */
+  function setTitle() {
+    const h = document.querySelector('#view h1');
+    const name = A.current && A.current.name === 'dashboard' ? 'Dashboard' : h && h.firstChild ? String(h.firstChild.textContent || '').trim() : '';
+    document.title = name ? `${name} · Content Studio CMS` : 'Content Studio CMS · Shriram Credit';
+  }
+  A.setTitle = setTitle;
   A.go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
   /* A view replaced the address without navigating (for example /new → /ART-0015). */
   A.markHash = (hash) => { lastHash = hash; if (A.current) A.current.query = new URLSearchParams((hash.split('?')[1]) || ''); };
@@ -348,10 +362,12 @@
     else { renderTop(); renderNav(); }
   });
 
+  window.addEventListener('cs-connection', () => { const c = document.getElementById('offline-chip'); if (c) c.hidden = !(S.live && S.live.offline); });
+
   setInterval(async () => {
     if (!S.me()) return;
     const ran = await R.runScheduler();
-    ran.forEach(({ it, r }) => UI.toast(r.ok ? `Scheduled: “${U.truncate(R.titleOf(it), 40)}” is now ${it.status === 'published' ? 'live' : 'unpublished'}` : `Scheduled publish failed: “${U.truncate(R.titleOf(it), 40)}”`, r.ok ? 'ok' : 'err', 5000));
+    ran.forEach(({ it, r, action }) => UI.toast(r.ok ? `Scheduled: “${U.truncate(R.titleOf(it), 40)}” is now ${it.status === 'published' ? 'live' : 'unpublished'}` : `Scheduled ${action === 'unpublish' ? 'take-down' : 'publish'} failed: “${U.truncate(R.titleOf(it), 40)}”`, r.ok ? 'ok' : 'err', 5000));
     if (ran.length && C.app.current && C.app.current.name !== 'editor') A.refresh();
   }, 30000);
 

@@ -27,7 +27,7 @@ The media library is seeded with the site's real photography and illustrations. 
 
 ```
 node server.js
-node --test test/        the shared-studio tests (server, sign-in, requests, permissions, saving)
+node --test test/        the shared-studio tests (server, sign-in, requests, permissions, saving) and the workflow rules
 ```
 
 Then open **http://localhost:5173/**. The server needs Node 22.13 or later and has no dependencies. Its data is in `.data/` (never committed). With no email set up and no `PUBLIC_URL`, it listens on this computer only and shows each sign-in code on screen.
@@ -272,7 +272,7 @@ cms/
 ├─ server/                    the shared studio: live.js (SQLite database), studio.js (sign-in, requests,
 │                             Team & Access, saving, media), mail.js (emails codes and decisions)
 ├─ deploy/                    server setup, deploy and email scripts; systemd service; Caddy (HTTPS)
-├─ test/                      shared-studio and product-page tests: node --test test/
+├─ test/                      shared-studio, workflow-rule and product-page tests: node --test test/
 ├─ .data/                     made by server.js: the database, daily backups, the last site export (never served)
 └─ assets/
    ├─ css/cms.css             design system: light/dark, layout, components

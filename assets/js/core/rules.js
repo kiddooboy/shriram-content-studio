@@ -65,7 +65,8 @@
     user = user || S.me();
     if (!user || !user.active || user.pending) return false;
     if (user.roles.includes('admin')) return true;
-    if (user.roles.includes('viewer') && user.roles.length === 1) return false;
+    // view-only people change nothing; they keep the few rights given to viewers by name (exporting the activity log)
+    if (user.roles.includes('viewer') && user.roles.length === 1) return (P[perm] || []).includes('viewer');
     if (S.state.env === 'prod' && PROD_ONLY_ADMIN.has(perm)) return false;
     const allowed = P[perm] || [];
     return user.roles.some((r) => allowed.includes(r));
@@ -93,7 +94,7 @@
     approved: ['published', 'scheduled', 'draft'],
     scheduled: ['published', 'approved', 'failed'],
     published: ['unpublished', 'draft', 'approved'],
-    failed: ['published', 'approved', 'draft'],
+    failed: ['published', 'approved', 'scheduled', 'draft'],
     rejected: ['draft'],
     unpublished: ['draft', 'review'],
   };
@@ -272,8 +273,9 @@
     if (/^(mailto:|tel:|#)/i.test(u)) return { level: 'ok' };
     const prod = S.state.settings.prodBase;
     let path = null;
+    if (u.startsWith('//')) return { level: 'warn', msg: 'Address without https:// (starts with //)' };
     if (u.startsWith('/')) path = u;
-    else if (u.startsWith(prod)) path = u.slice(prod.length) || '/';
+    else if (u === prod || /^[/?#]/.test(u.slice(prod.length)) && u.startsWith(prod)) path = u.slice(prod.length) || '/'; // the website itself, not a look-alike such as …shriramcredit.in.example.com
     else if (Z.isHttpUrl(u)) return { level: 'ok', external: true };
     else return { level: 'warn', msg: 'Malformed address (missing https:// or leading /)' };
     const clean = path.split(/[?#]/)[0].replace(/\/$/, '') || '/';
@@ -411,7 +413,20 @@
     const fields = snapA.fullName !== undefined ? ['fullName', 'title', 'bio', 'credentials', 'links'] : S.state.settings.materialFields;
     return fields.filter((f) => JSON.stringify(U.get(snapA, f) ?? null) !== JSON.stringify(U.get(snapB, f) ?? null));
   };
-  R.FIELD_LABELS = { title: 'title', slug: 'web address', summary: 'summary', body: 'body text', blocks: 'page blocks', page: 'page content', authorId: 'author', imageId: 'main image', category: 'category', 'seo.canonical': 'canonical URL', 'seo.index': 'index setting', 'seo.title': 'SEO title', 'seo.description': 'meta description', fullName: 'name', bio: 'bio', credentials: 'credentials', links: 'links' };
+  /* Keeps the history to 60 versions, dropping the oldest first. Never dropped: the first version, the newest,
+     and the versions the website shows, the approval is for and the last live one, because publishing,
+     the major-change check and restoring all read those. */
+  R.MAX_VERSIONS = 60;
+  R.trimVersions = (it) => {
+    const list = it.versions || [];
+    const keep = new Set([it.live && it.live.v, it.approval && it.approval.v, it.lastLive && it.lastLive.v].filter((v) => v != null));
+    while (list.length > R.MAX_VERSIONS) {
+      const i = list.findIndex((x, n) => n > 0 && n < list.length - 1 && !keep.has(x.v));
+      if (i < 0) break;
+      list.splice(i, 1);
+    }
+  };
+  R.FIELD_LABELS = { 'approved version': 'the approved version is no longer in the history', 'live version': 'the live version is no longer in the history', title: 'title', slug: 'web address', summary: 'summary', body: 'body text', blocks: 'page blocks', page: 'page content', authorId: 'author', imageId: 'main image', category: 'category', 'seo.canonical': 'canonical URL', 'seo.index': 'index setting', 'seo.title': 'SEO title', 'seo.description': 'meta description', fullName: 'name', bio: 'bio', credentials: 'credentials', links: 'links' };
 
   /* Save the working copy. Handles versions and approval rules. */
   R.saveItem = (it, { auto = false, note = '' } = {}) => {
@@ -425,20 +440,21 @@
     } else {
       it.v = (it.v || 0) + 1;
       it.versions.push({ v: it.v, at: U.now(), by: me.id, note: note || (auto ? 'Autosaved' : 'Saved'), auto, snapshot: snap });
-      if (it.versions.length > 60) it.versions.splice(1, it.versions.length - 60);
+      R.trimVersions(it);
     }
     it.updatedAt = U.now();
     it.lastSavedAt = it.updatedAt;
     let info = '';
     const approvalSnap = it.approval ? R.versionSnap(it, it.approval.v) : null;
-    const diff = R.materialDiff(approvalSnap, snap);
+    // an approved version that is no longer in the history cannot be compared: count it as a major change, never as minor
+    const diff = it.approval && !approvalSnap ? ['approved version'] : R.materialDiff(approvalSnap, snap);
     if (['approved', 'scheduled', 'failed'].includes(it.status) && diff.length) {
       it.status = 'draft'; it.approval = null; it.schedule = null;
       info = `Approval withdrawn because of a major change (${diff.map((f) => R.FIELD_LABELS[f] || f).join(', ')}). Submit it for review again.`;
       S.log('Approval invalidated', R.target(it), info);
     } else if (it.status === 'published') {
-      const liveSnap = R.versionSnap(it, it.live.v);
-      const d2 = R.materialDiff(liveSnap, snap);
+      const liveSnap = it.live ? R.versionSnap(it, it.live.v) : null;
+      const d2 = it.live && !liveSnap ? ['live version'] : R.materialDiff(liveSnap, snap);
       if (d2.length) { it.status = 'draft'; it.approval = null; info = `Major change (${d2.map((f) => R.FIELD_LABELS[f] || f).join(', ')}): the live version stays on the website until this update is approved and published.`; }
       else { it.status = 'approved'; info = 'Minor change: approval still valid. A publisher can publish the update.'; }
     } else if (['rejected', 'unpublished'].includes(it.status)) {
@@ -479,12 +495,11 @@
     await step('confirm', 750);
     const now = U.now();
     it.publishLog = it.publishLog || [];
-    const prevLive = it.live;
     let handoff = { ok: true, skipped: true };
     if (!S.state.settings.simulateFailure && ['article', 'product'].includes(kindOf(it)) && C.website) {
-      it.live = { v: it.v, at: now, by: actor, url: R.siteUrl(it) };
-      handoff = await C.website.push(`publish “${U.truncate(R.titleOf(it), 60)}” (${it.id} v${it.v})`);
-      it.live = prevLive;
+      // the export is built as if this version were live; the item itself only changes once the website has it,
+      // so a half-finished publish is never saved or shared with other browsers
+      handoff = await C.website.push(`publish “${U.truncate(R.titleOf(it), 60)}” (${it.id} v${it.v})`, { pending: { id: it.id, live: { v: it.v, at: now, by: actor, url: R.siteUrl(it) } } });
     }
     if (S.state.settings.simulateFailure || !handoff.ok) {
       const simulated = S.state.settings.simulateFailure;
@@ -554,24 +569,57 @@
     if (!iso || isNaN(new Date(iso))) return { ok: false, error: 'Choose a valid date and time.' };
     if (new Date(iso) <= new Date()) return { ok: false, error: 'Choose a time in the future.' };
     if (action === 'publish') {
+      // caught now rather than when the job runs: a live address that changed needs its redirect first
+      if (R.pendingAddressChange(it)) return { ok: false, error: 'The web address of this live page changed. Publish it now to create the redirect, or add one under SEO › Redirects, then schedule it.' };
       const r = R.transition(it, 'scheduled', { silent: true });
       if (!r.ok) return r;
     } else if (!it.live) return { ok: false, error: 'Only live items can be scheduled to unpublish.' };
+    else if (C.products && C.products.isProtected(it)) return { ok: false, error: 'The website’s menus link to this page, so it cannot be taken off the website from Content Studio.' };
     it.schedule = { action, at: iso, by: S.me().id };
     S.log(action === 'publish' ? 'Scheduled publish' : 'Scheduled unpublish', R.target(it), `${U.fmtDateTime(iso)} ${U.tzLabel()}`);
     S.save();
     return { ok: true };
   };
 
-  /* Runs due scheduled jobs. Called on start-up and every 30 seconds. */
+  /* Runs due scheduled jobs. Called on start-up and every 30 seconds.
+     One run at a time; view-only people's browsers leave it to the others (their changes are not saved).
+     A job that cannot run is marked and reported once, never retried every 30 seconds. */
+  let schedulerBusy = false;
   R.runScheduler = async () => {
-    const due = S.state.content.filter((c) => c.schedule && new Date(c.schedule.at) <= new Date());
+    const me = S.me();
+    if (schedulerBusy || !me || (me.roles.includes('viewer') && me.roles.length === 1)) return [];
+    schedulerBusy = true;
     const results = [];
-    for (const it of due) {
-      if (it.schedule.action === 'publish' && it.status === 'scheduled') results.push({ it, r: await R.publish(it, { by: 'scheduler' }) });
-      else if (it.schedule.action === 'unpublish' && it.live) results.push({ it, r: R.unpublish(it, { by: 'scheduler' }) });
-      else { it.schedule = null; S.save(); }
-    }
+    try {
+      const due = S.state.content.filter((c) => c.schedule && new Date(c.schedule.at) <= new Date());
+      for (const it of due) {
+        if (!it.schedule) continue; // another job in this run already settled it
+        const action = it.schedule.action;
+        if (action === 'publish' && it.status === 'scheduled') {
+          const r = await R.publish(it, { by: 'scheduler' });
+          if (!r.ok && !r.failed && it.status === 'scheduled') {
+            // stopped before sending (a check failed, or the address changed without a redirect)
+            const now = U.now();
+            it.status = 'failed'; it.lastError = r.error; it.schedule = null;
+            it.publishLog = it.publishLog || [];
+            it.publishLog.unshift({ at: now, by: 'scheduler', v: it.v, result: 'failed', jobRef: '', message: r.error });
+            S.log('Scheduled publish failed', R.target(it), U.truncate(r.error, 200), 'scheduler');
+            S.notify({ text: `Scheduled publish failed: “${U.truncate(R.titleOf(it), 60)}”`, link: R.editHref(it), kind: 'err', roles: ['publisher', 'admin'], users: [it.owner] });
+            S.save();
+          }
+          results.push({ it, r, action });
+        } else if (action === 'unpublish' && it.live) {
+          const r = R.unpublish(it, { by: 'scheduler' });
+          if (!r.ok) {
+            it.schedule = null;
+            S.log('Scheduled unpublish failed', R.target(it), U.truncate(r.error, 200), 'scheduler');
+            S.notify({ text: `Scheduled take-down did not run: “${U.truncate(R.titleOf(it), 60)}”`, link: R.editHref(it), kind: 'err', roles: ['publisher', 'admin'], users: [it.owner] });
+            S.save();
+          }
+          results.push({ it, r, action });
+        } else { it.schedule = null; S.save(); }
+      }
+    } finally { schedulerBusy = false; }
     return results;
   };
 

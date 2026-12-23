@@ -174,6 +174,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .row.wrap { flex-wrap: wrap; }
 .stack { display: grid; gap: 10px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* keyboard users can jump past the menus; it shows only when focused */
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 1000; padding: 8px 14px; border-radius: 8px; background: var(--primary); color: var(--primary-fg); font: 500 13.5px var(--font); text-decoration: none; transform: translateY(-160%); transition: transform 0.12s ease-out; }
+.skip-link:focus, .skip-link:focus-visible { transform: none; box-shadow: var(--focus); }
+.offline-chip[hidden] { display: none; }
+.offline-chip { flex: none; }
 svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
 svg.i.sm { width: 15px; height: 15px; }
 svg.i.xs { width: 12px; height: 12px; }
@@ -632,7 +637,7 @@ a.list-item:hover { background: var(--row-hover); }
 .editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
 .editor-side {
   position: sticky; top: calc(var(--top-h) + 12px);
-  display: grid; gap: 0;
+  display: grid; gap: 0; grid-template-columns: minmax(0, 1fr); /* never wider than the panel, however long a line inside */
   max-height: calc(100vh - var(--top-h) - 24px); overflow-y: auto;
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
   scrollbar-width: thin;
@@ -839,6 +844,10 @@ pre.code .val { color: #f8c018; }
 .popover .mi.danger { color: var(--red); }
 .popover .mi.danger:hover { background: var(--red-bg); }
 .popover .mi[disabled] { opacity: 0.4; pointer-events: none; }
+/* notifications not opened yet */
+.popover .mi.unread > span:not(.k) { font-weight: 600; }
+.popover .mi.unread .i { color: var(--blue-dot); }
+.popover .mi.unread .k { color: var(--blue); font-weight: 500; }
 .popover .mdiv { height: 1px; margin: 5px -5px; background: var(--line); }
 .popover .mhead { font-size: 12px; font-weight: 500; color: var(--text-4); padding: 6px 9px 4px; }
 .popover .mhead.norm { color: var(--text-3); font-weight: 400; }

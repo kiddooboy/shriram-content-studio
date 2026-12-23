@@ -224,7 +224,7 @@
       if (it.divider) return '<div class="mdiv"></div>';
       if (it.header) return `<div class="mhead ${it.norm ? 'norm' : ''}">${it.header}</div>`;
       if (it.html) return it.html;
-      return `<button class="mi ${it.danger ? 'danger' : ''}" role="menuitem" data-i="${i}" ${it.disabled ? 'disabled' : ''} title="${U.esc(it.title || '')}">${it.icon ? UI.icon(it.icon, 'sm') : ''}<span>${U.esc(it.label)}</span>${it.kbd ? `<span class="k">${U.esc(it.kbd)}</span>` : ''}${it.checked ? `<span class="k">${UI.icon('check', 'xs')}</span>` : ''}</button>`;
+      return `<button class="mi ${it.danger ? 'danger' : ''} ${it.unread ? 'unread' : ''}" role="menuitem" data-i="${i}" ${it.disabled ? 'disabled' : ''} title="${U.esc(it.title || '')}">${it.icon ? UI.icon(it.icon, 'sm') : ''}<span>${U.esc(it.label)}</span>${it.kbd ? `<span class="k">${U.esc(it.kbd)}</span>` : ''}${it.checked ? `<span class="k">${UI.icon('check', 'xs')}</span>` : ''}</button>`;
     }).join('');
     document.body.appendChild(el);
     el._anchor = anchor;

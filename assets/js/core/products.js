@@ -537,6 +537,7 @@
   };
 
   P.liveItems = () => S().state.content
+    .map((c) => (C.website && C.website.asLive ? C.website.asLive(c) : c)) // an item being published counts as live in the export
     .filter((c) => c.type === 'product' && c.live)
     .map((c) => ({ c, s: R().versionSnap(c, c.live.v) || c }))
     .sort((a, b) => String(a.c.id).localeCompare(String(b.c.id)));

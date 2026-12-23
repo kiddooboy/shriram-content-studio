@@ -9,10 +9,10 @@
   /* Activity log                                                         */
   /* ------------------------------------------------------------------ */
   const af = { user: '', kind: '', env: '', from: '', to: '', q: '', page: 1 };
-  const KIND_LABEL = { article: 'Articles', page: 'Pages', author: 'Authors', media: 'Media', redirect: 'Redirects', variable: 'Variables', bulk: 'Bulk upload', user: 'Users & sign-in', system: 'System', settings: 'Settings' };
+  const KIND_LABEL = { article: 'Articles', product: 'Product pages', page: 'Pages', author: 'Authors', category: 'Categories', media: 'Media', redirect: 'Redirects', variable: 'Variables', bulk: 'Bulk upload', user: 'Users & sign-in', system: 'System', settings: 'Settings' };
   const hrefFor = (e) => {
     if (!e.targetId && e.kind !== 'bulk') return '';
-    return { article: `#/edit/article/${e.targetId}`, page: `#/edit/page/${e.targetId}`, author: `#/authors/${e.targetId}`, media: `#/media?sel=${e.targetId}`, redirect: '#/seo/redirects', variable: '#/seo/variables', bulk: e.targetId && /^BUL-/.test(e.targetId) ? `#/bulk?batch=${e.targetId}` : '#/bulk?tab=history', user: R.can('users.manage') ? '#/access' : '' }[e.kind] || '';
+    return { article: `#/edit/article/${e.targetId}`, product: `#/edit/product/${e.targetId}`, page: `#/edit/page/${e.targetId}`, category: '#/categories', author: `#/authors/${e.targetId}`, media: `#/media?sel=${e.targetId}`, redirect: '#/seo/redirects', variable: '#/seo/variables', bulk: e.targetId && /^BUL-/.test(e.targetId) ? `#/bulk?batch=${e.targetId}` : '#/bulk?tab=history', user: R.can('users.manage') ? '#/access' : '' }[e.kind] || '';
   };
 
   C.views.activity = (el) => {
@@ -322,7 +322,7 @@
   /* ------------------------------------------------------------------ */
   /* Settings                                                             */
   /* ------------------------------------------------------------------ */
-  const MATERIAL = [['title', 'Title'], ['slug', 'Web address'], ['summary', 'Summary'], ['body', 'Body text'], ['blocks', 'Page blocks'], ['authorId', 'Author'], ['imageId', 'Main image'], ['category', 'Category / section'], ['seo.title', 'SEO title'], ['seo.description', 'Meta description'], ['seo.canonical', 'Canonical URL'], ['seo.index', 'Index setting']];
+  const MATERIAL = [['title', 'Title'], ['slug', 'Web address'], ['summary', 'Summary'], ['body', 'Body text'], ['blocks', 'Page blocks'], ['page', 'Product page content'], ['authorId', 'Author'], ['imageId', 'Main image'], ['category', 'Category / section'], ['seo.title', 'SEO title'], ['seo.description', 'Meta description'], ['seo.canonical', 'Canonical URL'], ['seo.index', 'Index setting']];
   const TYPES = [['image/jpeg', 'JPEG'], ['image/png', 'PNG'], ['image/webp', 'WebP'], ['image/gif', 'GIF'], ['application/pdf', 'PDF']];
   const DISC_FOR = [['article', 'Articles'], ['product', 'Product pages'], ['calculator', 'Calculator pages'], ['landing', 'Landing pages'], ['company', 'Company pages'], ['legal', 'Policy pages']];
 

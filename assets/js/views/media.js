@@ -130,7 +130,7 @@
               <div class="search">${UI.icon('search', 'sm')}<input class="input" id="m-q" placeholder="Search media" value="${esc(state.q)}" aria-label="Search media"></div>
             </div>
             <div id="m-grid">${items.length ? gridHtml(items) : UI.empty('photo', 'No media found', state.q || state.type !== 'all' || state.filter !== 'all' ? 'Try another filter or search.' : 'Upload images and documents to use them in content.')}</div>
-            <div class="table-foot"><span>${U.plural(items.length, 'item')}</span><span>Files are stored in this browser for the prototype</span></div>
+            <div class="table-foot"><span>${U.plural(items.length, 'item')}</span><span>${S.live && S.live.on ? 'Files are stored on the Content Studio server' : 'Files are stored in this browser'}</span></div>
           </div>
           <aside class="editor-side" id="m-side">${detailsHtml()}</aside>
         </div></div>`;
